@@ -143,6 +143,13 @@ func isRetryableRequestError(ctx context.Context, err error) bool {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
+	// *url.Error itself implements net.Error, so judge the cause it wraps:
+	// a request that cannot be built or sent (e.g. an empty endpoint) fails
+	// the same way every time and must surface immediately.
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return isRetryableRequestError(ctx, urlErr.Err)
+	}
 	var networkErr net.Error
 	return errors.As(err, &networkErr)
 }
