@@ -526,6 +526,7 @@ type appModel struct {
 	modelConfig               ModelConfigController
 	configCenterController    ConfigCenterController
 	configCenter              *configCenterState
+	providerWizard            *providerWizard
 	settingsConfig            SettingsController
 	taskController            TaskController
 	taskUpdates               <-chan struct{}

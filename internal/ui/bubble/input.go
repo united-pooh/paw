@@ -42,6 +42,9 @@ func (m appModel) handleSubmit() (tea.Model, tea.Cmd) {
 		m.toggleTerminalMode()
 		return m, nil
 	}
+	if !m.planWorking && !m.goalWorking && !m.isModelWorkRunning() && m.blockSubmitUntilModelReady(line) {
+		return m, nil
+	}
 	if m.planWorking || (m.planMode && !m.goalWorking) {
 		return m.submitPlan(line)
 	}
@@ -54,7 +57,7 @@ func (m appModel) handleSubmit() (tea.Model, tea.Cmd) {
 	}
 	if command, ok := shellCommandFromBang(line); ok {
 		if m.isWorkRunning() {
-			m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: "terminal commands are unavailable while a turn is running"})
+			m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: busyNotice("终端命令")})
 			return m, nil
 		}
 		m.rememberInputHistory(line)
@@ -77,7 +80,7 @@ func (m appModel) handleSubmit() (tea.Model, tea.Cmd) {
 		}
 	}
 	if m.isTerminalWorkRunning() {
-		m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: "chat is unavailable while a terminal command is running"})
+		m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: "终端命令运行中，暂不能发送消息，可按 Ctrl+C 中断后再试"})
 		return m, nil
 	}
 
@@ -710,7 +713,7 @@ func (m appModel) submitShellCommand(command string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if !m.queryGuard.StartTerminal() {
-		m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: "terminal commands are unavailable while work is running"})
+		m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: busyNotice("终端命令")})
 		return m, nil
 	}
 	m.addEntry(transcriptEntry{

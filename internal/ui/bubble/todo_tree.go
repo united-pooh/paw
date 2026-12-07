@@ -187,7 +187,7 @@ func (m appModel) withTodoDock(layout tuiLayout) tuiLayout {
 }
 
 func (m appModel) handleTodoTreeMouse(msg tea.MouseMsg) (appModel, bool) {
-	if m.modelWizard != nil || m.settingWizard != nil || m.configCenter != nil || m.themePicker != nil || m.sessionPicker != nil || m.selectionDock != nil {
+	if m.modelWizard != nil || m.settingWizard != nil || m.configCenter != nil || m.providerWizard != nil || m.themePicker != nil || m.sessionPicker != nil || m.selectionDock != nil {
 		return m, false
 	}
 	layout := m.currentLayout()

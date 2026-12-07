@@ -245,7 +245,7 @@ func NewCommandRegistry() *CommandRegistry {
 				return nil
 			}
 			if !m.queryGuard.StartModel() {
-				m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: "/compact is unavailable while a turn is running"})
+				m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: busyNotice("/compact")})
 				return nil
 			}
 			m.syncRunningFlags()
@@ -352,7 +352,7 @@ func (r *CommandRegistry) Dispatch(m *appModel, line string) (bool, tea.Cmd) {
 		return true, nil
 	}
 	if (m.isWorkRunning() || m.goalWorking || m.planWorking) && !command.AllowWhileRunning {
-		m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: fmt.Sprintf("%s is unavailable while a turn is running", token)})
+		m.addEntry(transcriptEntry{kind: entrySystem, title: "busy", body: busyNotice(token)})
 		return true, nil
 	}
 	return true, command.Handler(m, line)
@@ -672,4 +672,9 @@ func (m *appModel) handleStreamMACommand(invocation string) tea.Cmd {
 	updated, cmd := m.startChatTurn(invocation)
 	*m = updated
 	return cmd
+}
+
+// busyNotice tells the user why name cannot run right now and how to proceed.
+func busyNotice(name string) string {
+	return "正在回复中，暂不能使用 " + name + "，可按 Ctrl+C 中断后再试"
 }

@@ -152,7 +152,7 @@ func (m appModel) View() string {
 
 	// /config 与 /setting 走全屏覆盖：清屏后使用小页面 gutter 渲染，替代旧的
 	// 小居中 modal 盒。其余 modal（model 向导 / theme picker 等）仍走 overlay。
-	if m.configCenter != nil || m.settingWizard != nil {
+	if m.providerWizard != nil || m.configCenter != nil || m.settingWizard != nil {
 		if m.cursorAnchor != nil {
 			// 全屏覆盖层没有可锚定的 textarea（编辑页的光标由渲染层的反色块
 			// 表达）。必须隐藏真实终端光标：clear 只会把它恢复为可见，帧输出
@@ -507,6 +507,9 @@ func widestStyledLine(text string) int {
 // renderFullscreenModal 选择当前打开的全屏覆盖层（配置中心或 /setting 退回
 // 的向导），由 View 在它们打开时整页返回。
 func (m appModel) renderFullscreenModal() string {
+	if m.providerWizard != nil {
+		return m.renderProviderWizard()
+	}
 	if m.configCenter != nil {
 		return m.renderConfigCenterBox()
 	}

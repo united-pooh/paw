@@ -36,7 +36,7 @@ func (m appModel) stickyUserLocation() (transcriptEntryLocation, bool) {
 }
 
 func (m appModel) stickyUserAtMouse(x, y int) (transcriptEntryLocation, bool) {
-	if m.configCenter != nil || m.settingWizard != nil {
+	if m.providerWizard != nil || m.configCenter != nil || m.settingWizard != nil {
 		return transcriptEntryLocation{}, false
 	}
 	if y != m.transcriptScreenTop() {

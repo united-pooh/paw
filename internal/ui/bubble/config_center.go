@@ -24,7 +24,6 @@ const (
 	configCenterGeneral configCenterPage = iota
 	configCenterProviders
 	configCenterProviderActions
-	configCenterAddProvider
 	configCenterModels
 	configCenterModelActions
 	configCenterAddModelProvider
@@ -45,8 +44,6 @@ const (
 	configEditProviderEnv
 	configEditProviderHeaders
 	configEditProviderBody
-	configEditCustomProviderID
-	configEditCustomProviderEndpoint
 	configEditModelName
 	configEditModelContextWindow
 	configEditModelParameters
@@ -73,8 +70,6 @@ type configCenterState struct {
 	catalogLoaded     bool
 	editKind          configEditKind
 	editValue         string
-	draftProviderID   string
-	draftProvider     configv2.Provider
 	draftModelID      string
 	draftModel        configv2.Model
 	credentialID      string
@@ -85,6 +80,11 @@ type configCenterState struct {
 	searchActive bool
 	// editCursor 是编辑页光标在 editValue 中的 rune 下标（0..len(runes)）。
 	editCursor int
+	// editLabel 是编辑页的字段名，始终显示在标题；错误单独显示在 err，
+	// 两者不能共用一个字段（按键会清空 err）。
+	editLabel string
+	// editPlaceholder 在值为空时以弱化色提示示例格式，不参与保存。
+	editPlaceholder string
 }
 
 type configCenterOption struct {
@@ -128,7 +128,8 @@ func (m *appModel) openConfigCenter() {
 		case hasBlockingDocumentDiagnostic(snapshot.Diagnostics):
 			page = configCenterDiagnostics
 		case len(snapshot.Document.Providers) == 0:
-			page = configCenterAddProvider
+			m.openProviderWizard()
+			return
 		case len(snapshot.EffectiveModels) == 0:
 			page = configCenterAddModelProvider
 		case snapshot.ActiveModelID == "":
@@ -140,6 +141,19 @@ func (m *appModel) openConfigCenter() {
 		}
 	}
 	m.configCenter = &configCenterState{page: page, selected: selected, revision: snapshot.Revision}
+}
+
+// closeConfigCenter closes the config center and, when no model is usable
+// yet, leaves a reminder so the user is not dropped into a chat that cannot
+// answer.
+func (m *appModel) closeConfigCenter() {
+	m.configCenter = nil
+	if m.configCenterController == nil {
+		return
+	}
+	if snapshot := m.configCenterController.Snapshot(); !snapshot.Ready {
+		m.addEntry(transcriptEntry{kind: entrySystem, title: "model", body: modelNotReadyReason(snapshot) + "。输入 /config 继续配置。"})
+	}
 }
 
 func (m *appModel) handleConfigCommand(invocation string) {
@@ -263,7 +277,7 @@ func (m appModel) handleConfigCenterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.clearConfigCenterSearch()
 			return m, nil
 		}
-		m.configCenter = nil
+		m.closeConfigCenter()
 		return m, nil
 	case "/":
 		// 显式进入搜索模式：此后 b/j/k/space 都是搜索字符而非导航键。
@@ -391,9 +405,9 @@ func (m *appModel) configCenterBack() {
 	}
 	switch m.configCenter.page {
 	case configCenterGeneral, configCenterProviders, configCenterModels, configCenterCredentials, configCenterConnection, configCenterDiagnostics:
-		m.configCenter = nil
+		m.closeConfigCenter()
 		return
-	case configCenterProviderActions, configCenterAddProvider:
+	case configCenterProviderActions:
 		m.configCenter.page = configCenterProviders
 	case configCenterModelActions, configCenterAddModelProvider:
 		m.refreshConfigCenterCatalog(configCenterModels)
@@ -495,34 +509,12 @@ func (m appModel) advanceConfigCenter() appModel {
 	case configCenterProviders:
 		ids := sortedProviderIDs(snapshot.Document.Providers)
 		if state.selected == len(ids) {
-			state.page = configCenterAddProvider
-			state.selected = 0
-		} else {
-			state.targetID = ids[state.selected]
-			state.page = configCenterProviderActions
-			state.selected = 0
+			m.openProviderWizard()
+			return m
 		}
-	case configCenterAddProvider:
-		presets := sortedPresetIDs()
-		if state.selected < len(presets) {
-			m.addPresetProvider(presets[state.selected])
-		} else {
-			retries := 3
-			enabled := true
-			state.draftProvider = configv2.Provider{
-				Transport:      configv2.TransportOpenAICompatible,
-				Endpoint:       "http://127.0.0.1:8000/v1",
-				TimeoutSeconds: 60,
-				Retries:        &retries,
-				Discovery: &configv2.DiscoveryConfig{
-					Enabled: &enabled,
-					Path:    "models",
-					PathSet: true,
-					Format:  configv2.DiscoveryFormatOpenAIList,
-				},
-			}
-			m.openConfigEdit(configEditCustomProviderID, "", "")
-		}
+		state.targetID = ids[state.selected]
+		state.page = configCenterProviderActions
+		state.selected = 0
 	case configCenterProviderActions:
 		m.advanceProviderAction(snapshot)
 	case configCenterModels:
@@ -829,42 +821,6 @@ func (state *configCenterState) confirmDestructive(action, message string) bool 
 	return true
 }
 
-func (m *appModel) addPresetProvider(id string) {
-	preset, ok := configv2.BuiltinPresets()[id]
-	if !ok {
-		return
-	}
-	snapshot := m.configCenterController.Snapshot()
-	if _, exists := snapshot.Document.Providers[id]; exists {
-		m.configCenter.err = "provider already exists"
-		return
-	}
-	provider := preset.Provider
-	provider.Preset = id
-	operations := []configv2.Operation{configv2.UpsertProvider(id, provider)}
-	modelID := preset.DefaultModelID
-	if _, exists := snapshot.Document.Models[modelID]; exists {
-		modelID = id + "/default"
-	}
-	configuredModel := preset.DefaultModel
-	configuredModel.Provider = id
-	operations = append(operations, configv2.UpsertModel(modelID, configuredModel))
-	if snapshot.ActiveModelID == "" {
-		operations = append(operations, configv2.SetActiveModel(modelID))
-	}
-	m.applyConfigOperations(operations...)
-	if m.configCenter.err == "" {
-		updated := m.configCenterController.Snapshot()
-		if updated.Ready {
-			m.configCenter.page = configCenterProviders
-			m.configCenter.selected = 0
-		} else {
-			m.configCenter.page = configCenterCredentials
-			m.configCenter.selected = sortedIndex(sortedProviderIDs(updated.Document.Providers), id)
-		}
-	}
-}
-
 func (m *appModel) openConfigEdit(kind configEditKind, value, label string) {
 	state := m.configCenter
 	state.page = configCenterEdit
@@ -872,7 +828,9 @@ func (m *appModel) openConfigEdit(kind configEditKind, value, label string) {
 	state.editValue = value
 	// 光标初始停在值末尾，与「打开后接着输入/退格」的直觉一致。
 	state.editCursor = len([]rune(value))
-	state.err = label
+	state.editLabel = label
+	state.editPlaceholder = ""
+	state.err = ""
 }
 
 // handleConfigEditKey 编辑页按键：维护 rune 级光标（state.editCursor），支持
@@ -883,61 +841,58 @@ func (m appModel) handleConfigEditKey(msg tea.KeyMsg) (appModel, tea.Cmd) {
 	if state == nil {
 		return m, nil
 	}
-	runes := []rune(state.editValue)
-	state.editCursor = clampInt(state.editCursor, 0, len(runes))
 	switch msg.String() {
 	case "ctrl+c", "esc":
 		m.finishConfigEdit(false)
 		return m, nil
 	case "enter", "ctrl+s", "cmd+s", "command+s", "super+s":
 		return m, m.saveConfigEdit()
+	}
+	state.editValue, state.editCursor = editLineKey(state.editValue, state.editCursor, msg)
+	return m, nil
+}
+
+// editLineKey 应用单行输入框的编辑键：rune 级光标左右/Home/End 移动、
+// 词级移动（Alt+←/→/b/f）、光标处插入与前后删除、Ctrl+U/K/W 行编辑。
+// 配置中心编辑页与添加服务商向导共用，保证两处键位一致。
+func editLineKey(value string, cursor int, msg tea.KeyMsg) (string, int) {
+	runes := []rune(value)
+	cursor = clampInt(cursor, 0, len(runes))
+	switch msg.String() {
 	case "left", "ctrl+b":
-		state.editCursor = maxInt(0, state.editCursor-1)
-		return m, nil
+		return value, maxInt(0, cursor-1)
 	case "right", "ctrl+f":
-		state.editCursor = minInt(len(runes), state.editCursor+1)
-		return m, nil
+		return value, minInt(len(runes), cursor+1)
 	case "home", "ctrl+a":
-		state.editCursor = 0
-		return m, nil
+		return value, 0
 	case "end", "ctrl+e":
-		state.editCursor = len(runes)
-		return m, nil
+		return value, len(runes)
 	case "alt+left", "alt+b":
-		state.editCursor = configEditWordLeft(runes, state.editCursor)
-		return m, nil
+		return value, configEditWordLeft(runes, cursor)
 	case "alt+right", "alt+f":
-		state.editCursor = configEditWordRight(runes, state.editCursor)
-		return m, nil
+		return value, configEditWordRight(runes, cursor)
 	case "backspace", "ctrl+h":
-		if state.editCursor > 0 {
-			state.editValue = string(runes[:state.editCursor-1]) + string(runes[state.editCursor:])
-			state.editCursor--
+		if cursor > 0 {
+			return string(runes[:cursor-1]) + string(runes[cursor:]), cursor - 1
 		}
-		return m, nil
+		return value, cursor
 	case "delete", "ctrl+d":
-		if state.editCursor < len(runes) {
-			state.editValue = string(runes[:state.editCursor]) + string(runes[state.editCursor+1:])
+		if cursor < len(runes) {
+			return string(runes[:cursor]) + string(runes[cursor+1:]), cursor
 		}
-		return m, nil
+		return value, cursor
 	case "ctrl+u":
-		state.editValue = string(runes[state.editCursor:])
-		state.editCursor = 0
-		return m, nil
+		return string(runes[cursor:]), 0
 	case "ctrl+k":
-		state.editValue = string(runes[:state.editCursor])
-		return m, nil
+		return string(runes[:cursor]), cursor
 	case "ctrl+w":
-		start := configEditWordLeft(runes, state.editCursor)
-		state.editValue = string(runes[:start]) + string(runes[state.editCursor:])
-		state.editCursor = start
-		return m, nil
+		start := configEditWordLeft(runes, cursor)
+		return string(runes[:start]) + string(runes[cursor:]), start
 	}
 	if len(msg.Runes) > 0 && !msg.Alt {
-		state.editValue = string(runes[:state.editCursor]) + string(msg.Runes) + string(runes[state.editCursor:])
-		state.editCursor += len(msg.Runes)
+		return string(runes[:cursor]) + string(msg.Runes) + string(runes[cursor:]), cursor + len(msg.Runes)
 	}
-	return m, nil
+	return value, cursor
 }
 
 // configEditWordLeft 返回光标左侧前一个词的起始 rune 下标：先跳过空白，
@@ -1023,6 +978,10 @@ func (m *appModel) finishConfigEdit(save bool) {
 	snapshot := m.configCenterController.Snapshot()
 	switch kind {
 	case configEditProviderEndpoint:
+		if err := validateProviderEndpoint(value); err != nil {
+			state.err = err.Error()
+			return
+		}
 		provider := snapshot.Document.Providers[state.targetID]
 		provider.Endpoint = value
 		m.applyConfigOperations(configv2.UpsertProvider(state.targetID, provider))
@@ -1095,20 +1054,6 @@ func (m *appModel) finishConfigEdit(save bool) {
 		m.applyConfigOperations(configv2.UpsertProvider(state.targetID, provider))
 		if state.err == "" {
 			back()
-		}
-	case configEditCustomProviderID:
-		if value == "" || strings.ContainsAny(value, " /\\") {
-			state.err = "provider ID must be non-empty and contain no spaces or slashes"
-			return
-		}
-		state.draftProviderID = value
-		m.openConfigEdit(configEditCustomProviderEndpoint, state.draftProvider.Endpoint, "端点地址")
-	case configEditCustomProviderEndpoint:
-		state.draftProvider.Endpoint = value
-		m.applyConfigOperations(configv2.UpsertProvider(state.draftProviderID, state.draftProvider))
-		if state.err == "" {
-			state.page = configCenterProviders
-			state.editKind = configEditNone
 		}
 	case configEditModelName:
 		configuredModel := snapshot.Document.Models[state.targetID]
@@ -1373,14 +1318,6 @@ func (m appModel) configCenterOptions() []configCenterOption {
 	case configCenterProviderActions:
 		p := snapshot.Document.Providers[state.targetID]
 		return []configCenterOption{{"编辑端点", firstNonEmptyUI(p.Endpoint, "使用预设默认值")}, {"切换传输协议", firstNonEmptyUI(p.Transport, "使用预设默认值")}, {"编辑超时", optionalIntLabel(p.TimeoutSeconds, "继承")}, {"编辑重试次数", optionalIntPointerLabel(p.Retries)}, {"切换流式输出", optionalBoolLabel(p.Stream)}, {"编辑凭据环境变量", firstNonEmptyUI(strings.Join(p.Auth.Env, ", "), "预设/继承")}, {"编辑请求头", "高级 JSONC"}, {"编辑请求体", "高级 JSONC"}, {"代理模式", providerProxyModeLabel(snapshot.Document.Proxy, p.Proxy)}, {"代理地址", providerProxyURLLabel(p.Proxy)}, {"模型发现", boolConfigLabel(providerDiscoveryEnabled(state.targetID, p))}, {"自动注册模型", boolConfigLabel(providerDiscoveryAutoRegister(p))}, {"删除服务商", "同时删除其模型"}}
-	case configCenterAddProvider:
-		ids := sortedPresetIDs()
-		result := make([]configCenterOption, 0, len(ids)+1)
-		presets := configv2.BuiltinPresets()
-		for _, id := range ids {
-			result = append(result, configCenterOption{presets[id].Name, presets[id].Provider.Endpoint})
-		}
-		return append(result, configCenterOption{"自定义", "OpenAI 兼容端点"})
 	case configCenterModels:
 		selections := m.configCenterCatalogSelections(snapshot)
 		result := make([]configCenterOption, 0, len(selections)+1)
@@ -1447,10 +1384,15 @@ func (m appModel) renderConfigCenterBox() string {
 	var lines []string
 	if state.page == configCenterEdit {
 		label := "编辑值"
-		if state.err != "" {
-			label = state.err
+		if state.editLabel != "" {
+			label = state.editLabel
 		}
 		lines = []string{wizardTitleStyle.Render(label), m.renderConfigEditValueLine(state)}
+		if state.err != "" {
+			for _, line := range wrapStyledCellText(state.err, m.fullscreenContentWidth()) {
+				lines = append(lines, labelErrorStyle.Render(line))
+			}
+		}
 		if snapshot := m.configCenterController.Snapshot(); snapshot.Revision != state.revision {
 			lines = append(lines, labelErrorStyle.Render(fmt.Sprintf("草稿已过期（打开时版本 %d，当前版本 %d），请重新加载后再保存。", state.revision, snapshot.Revision)))
 		}
@@ -1464,6 +1406,9 @@ func (m appModel) renderConfigCenterBox() string {
 	lines = append(lines, m.renderConfigCenterTabs(contentWidth), "")
 	lines = append(lines, m.renderConfigCenterSearch(contentWidth))
 	lines = append(lines, "")
+	if snapshot := m.configCenterController.Snapshot(); !snapshot.Ready {
+		lines = append(lines, m.styles.StatusWarning.Bold(true).Render("! "+modelNotReadyReason(snapshot)+"，完成后即可开始对话"), "")
+	}
 	if configCenterShowsPageTitle(state.page) {
 		lines = append(lines, wizardTitleStyle.Render(configCenterTitle(state.page, state.targetID)))
 	}
@@ -1542,16 +1487,26 @@ func (m appModel) renderConfigCenterBox() string {
 // renderConfigEditValueLine 渲染编辑页的值行，用反色块在正确的 cell 位置
 // 标出光标。值超过可用宽度时以光标为锚点横向滚动，保证光标始终可见。
 func (m appModel) renderConfigEditValueLine(state *configCenterState) string {
+	return m.renderLineInput(state.editValue, state.editCursor, state.editKind == configEditCredential, state.editPlaceholder)
+}
+
+// renderLineInput 渲染单行输入框：反色块标出光标所在 cell；值超宽时以光标
+// 为锚点横向滚动；masked 时按位显示圆点；值为空时显示弱化的 placeholder。
+func (m appModel) renderLineInput(value string, cursor int, masked bool, placeholder string) string {
 	const prompt = "> "
-	runes := []rune(state.editValue)
-	if state.editKind == configEditCredential {
-		masked := make([]rune, len(runes))
-		for i := range masked {
-			masked[i] = '•'
+	runes := []rune(value)
+	if masked {
+		dots := make([]rune, len(runes))
+		for i := range dots {
+			dots[i] = '•'
 		}
-		runes = masked
+		runes = dots
 	}
-	cursor := clampInt(state.editCursor, 0, len(runes))
+	cursor = clampInt(cursor, 0, len(runes))
+	cursorStyle := m.styles.SelectionSelected
+	if len(runes) == 0 && placeholder != "" {
+		return prompt + cursorStyle.Render(" ") + m.styles.StatusMuted.Render(placeholder)
+	}
 
 	// 每个 rune 的起始 cell（前缀和），用于按终端宽度开窗。零宽 rune 与
 	// 前一个字符同列，不影响光标位置计算。
@@ -1574,7 +1529,6 @@ func (m appModel) renderConfigEditValueLine(state *configCenterState) string {
 	visible := runes[start:end]
 	windowCursor := cursor - start
 
-	cursorStyle := m.styles.SelectionSelected
 	before := string(visible[:windowCursor])
 	after := ""
 	at := " "
@@ -1609,8 +1563,6 @@ func configCenterTitle(page configCenterPage, target string) string {
 		return "服务商"
 	case configCenterProviderActions:
 		return "服务商 · " + target
-	case configCenterAddProvider:
-		return "添加服务商"
 	case configCenterModels:
 		return "模型"
 	case configCenterModelActions:
@@ -1883,6 +1835,18 @@ func nextProviderProxyMode(proxy *model.ProxyConfig) *model.ProxyConfig {
 }
 
 // validateProxyURL 校验代理地址必须是带 scheme 与 host 的绝对 URL。
+// validateProviderEndpoint 检查服务商端点是一个完整的 http(s) 地址。
+// 两个地址拼在一起（如在预填值后面直接粘贴）也会被 url.Parse 接受，
+// 所以额外要求 "://" 只出现一次。
+func validateProviderEndpoint(value string) error {
+	value = strings.TrimSpace(value)
+	parsed, err := url.Parse(value)
+	if value == "" || err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || strings.Count(value, "://") != 1 {
+		return fmt.Errorf("端点地址无效：需要完整的 http:// 或 https:// 地址，例如 https://api.example.com/v1")
+	}
+	return nil
+}
+
 func validateProxyURL(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {

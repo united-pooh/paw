@@ -1434,7 +1434,7 @@ func TestRunningModelRejectsTerminalModeSubmit(t *testing.T) {
 		t.Fatalf("terminal submit returned cmd while model running")
 	}
 	last := model.transcript[len(model.transcript)-1]
-	if last.title != "busy" || !strings.Contains(last.body, "terminal commands are unavailable") {
+	if last.title != "busy" || !strings.Contains(last.body, "暂不能使用 终端命令") {
 		t.Fatalf("last transcript = %#v, want terminal busy message", last)
 	}
 	if got := len(runner.inputs); got != 0 {

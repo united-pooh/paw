@@ -187,11 +187,8 @@ func TestConfigCenterNonGeneralSearchPreservesActionIndex(t *testing.T) {
 		t.Fatalf("provider search did not filter options:\n%s", rendered)
 	}
 	model = press(model, tea.KeyMsg{Type: tea.KeyEnter})
-	if model.configCenter.page != configCenterAddProvider {
-		t.Fatalf("filtered Enter opened page %v, want Add provider", model.configCenter.page)
-	}
-	if model.configCenter.searchActive {
-		t.Fatal("Enter did not exit search mode")
+	if model.providerWizard == nil || model.configCenter != nil {
+		t.Fatalf("filtered Enter should open the add-provider wizard: wizard=%v center=%v", model.providerWizard != nil, model.configCenter != nil)
 	}
 }
 

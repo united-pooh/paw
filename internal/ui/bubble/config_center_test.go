@@ -20,12 +20,17 @@ type fakeConfigCenterDiscoverer struct {
 	mu     sync.Mutex
 	models []configv2.DiscoveredModel
 	calls  int
+	// failFor makes discovery of these provider IDs fail.
+	failFor map[string]bool
 }
 
-func (d *fakeConfigCenterDiscoverer) Discover(_ context.Context, _ string, _ configv2.Provider, _ string) ([]configv2.DiscoveredModel, error) {
+func (d *fakeConfigCenterDiscoverer) Discover(_ context.Context, providerID string, _ configv2.Provider, _ string) ([]configv2.DiscoveredModel, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.calls++
+	if d.failFor[providerID] {
+		return nil, &configv2.DiscoveryError{Kind: "auth_failed", StatusCode: 401}
+	}
 	return append([]configv2.DiscoveredModel(nil), d.models...), nil
 }
 
@@ -168,21 +173,6 @@ func TestConfigCenterWithoutActiveModelOpensMergedModelsPage(t *testing.T) {
 	}
 }
 
-func TestCustomProviderDraftEnablesOpenAIModelDiscovery(t *testing.T) {
-	controller, _ := newConfigCenterHarness(t)
-	model := newModel(context.Background(), &fakeRunner{}, "session", controller, nil, nil, nil, newTerminalCursorAnchor())
-	model.configCenterController = controller
-	model.openConfigCenter()
-	model.configCenter.page = configCenterAddProvider
-	model.configCenter.selected = len(sortedPresetIDs())
-
-	model = model.advanceConfigCenter()
-	discovery := model.configCenter.draftProvider.Discovery
-	if discovery == nil || discovery.Enabled == nil || !*discovery.Enabled || discovery.Path != "models" || discovery.Format != configv2.DiscoveryFormatOpenAIList {
-		t.Fatalf("custom provider discovery defaults = %#v", discovery)
-	}
-}
-
 func TestIncompleteFirstRunDefaultsToDeepSeekCredentialSetup(t *testing.T) {
 	for _, name := range []string{"PAW_MODEL", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OLLAMA_HOST", "OLLAMA_MODEL"} {
 		t.Setenv(name, "")
@@ -223,6 +213,23 @@ func TestIncompleteFirstRunDefaultsToDeepSeekCredentialSetup(t *testing.T) {
 	model = model.advanceConfigCenter()
 	if model.configCenter.page != configCenterEdit || model.configCenter.editKind != configEditCredential {
 		t.Fatalf("credential editor not opened: page=%v kind=%v", model.configCenter.page, model.configCenter.editKind)
+	}
+
+	// Startup and the not-ready guard use openModelSetup, which sends a
+	// first-run user to the add-provider wizard with deepseek marked as added.
+	model.configCenter = nil
+	model.openModelSetup()
+	if model.providerWizard == nil {
+		t.Fatal("first-run setup should open the add-provider wizard")
+	}
+	found := false
+	for _, choice := range model.providerWizard.choices {
+		if choice.presetID == "deepseek" {
+			found = choice.exists
+		}
+	}
+	if !found {
+		t.Fatalf("deepseek should be offered as already added: %#v", model.providerWizard.choices)
 	}
 }
 

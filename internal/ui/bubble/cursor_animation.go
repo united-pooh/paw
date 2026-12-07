@@ -88,5 +88,8 @@ func (m appModel) needsUIAnimationFrames(now time.Time) bool {
 	if m.modelWizard != nil && m.modelWizard.refreshing {
 		return true
 	}
+	if m.providerWizard != nil && m.providerWizard.discovering {
+		return true
+	}
 	return false
 }

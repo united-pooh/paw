@@ -693,6 +693,9 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// 复制反馈到期：清除状态栏 toast，触发一次重绘。
 		m.copyToast = ""
 		return m, nil
+	case providerWizardDiscoveredMsg:
+		m.applyProviderWizardDiscovery(msg)
+		return m, nil
 	case configCenterSavedExpiredMsg:
 		if m.configCenter == msg.state && m.configCenter != nil && m.configCenter.noticeSequence == msg.sequence {
 			m.configCenter.notice = ""
@@ -740,6 +743,9 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.themePicker != nil {
 			return m.handleThemePickerKey(msg)
+		}
+		if m.providerWizard != nil {
+			return m.handleProviderWizardKey(msg)
 		}
 		if m.configCenter != nil {
 			return m.handleConfigCenterKey(msg)
@@ -820,6 +826,11 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				visible := m.completion.visibleItems()
 				if !m.completion.loading && len(visible) > 0 {
 					selected := visible[m.completion.selectedIndex]
+					// 输入已经是完整命令：一次 Enter 直接执行，不必先「接受补全」再按一次。
+					if m.completion.kind == completionKindCommand && strings.TrimSpace(m.input.Value()) == selected {
+						m.clearCompletionAndRelayout()
+						return m.handleSubmit()
+					}
 					switch m.completion.kind {
 					case completionKindFile:
 						// Enter：补全路径并追加空格，结束引用

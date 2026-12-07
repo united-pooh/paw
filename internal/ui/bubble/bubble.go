@@ -330,7 +330,7 @@ func (u *UI) Run(ctx context.Context, runner Runner, sessionID string) error {
 		appModel.skillRegistry = skill.NewRegistry([]string{filepath.Join(filepath.Dir(configCenterController.ConfigPath()), "skills")})
 	}
 	if configCenterController != nil && !configCenterController.Snapshot().Ready {
-		appModel.openConfigCenter()
+		appModel.openModelSetup()
 	}
 	if subscriber, ok := taskController.(TaskUpdateSubscriber); ok {
 		updates, stopUpdates := subscriber.SubscribeTaskUpdates()

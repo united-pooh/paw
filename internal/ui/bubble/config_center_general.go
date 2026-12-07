@@ -66,7 +66,7 @@ func configCenterTabForPage(page configCenterPage) int {
 	switch page {
 	case configCenterGeneral:
 		return 0
-	case configCenterProviders, configCenterProviderActions, configCenterAddProvider:
+	case configCenterProviders, configCenterProviderActions:
 		return 1
 	case configCenterModels, configCenterModelActions, configCenterAddModelProvider:
 		return 2
