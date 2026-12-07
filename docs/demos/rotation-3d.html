@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>3D 旋转可视化 · 万向锁 &amp; 双重覆盖</title>
+<style>
+  :root{
+    --bg:#070a0f; --panel:#0d141c; --line:#1c2836; --text:#dfe9f3; --muted:#7d90a5;
+    --amber:#ffc84a; --cyan:#4fc3ff; --pink:#ff5fa8; --teal:#2ee6c5; --blue:#5aa2ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; overflow:hidden; color:var(--text);
+    background:radial-gradient(1200px 820px at 68% -12%, #14202c 0%, var(--bg) 62%);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  .app{display:flex;flex-direction:column;height:100vh}
+  header{
+    display:flex;align-items:center;gap:16px;padding:12px 20px;flex:none;
+    border-bottom:1px solid var(--line);background:rgba(9,14,20,.6);backdrop-filter:blur(6px);
+  }
+  h1{margin:0;font-size:14px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+  h1 span{color:var(--muted);font-weight:400}
+  .tabs{display:flex;gap:6px;margin-left:auto}
+  .tab{
+    border:1px solid var(--line);background:#0b131b;color:var(--muted);
+    padding:6px 14px;border-radius:999px;cursor:pointer;font:inherit;font-size:12.5px;
+    transition:.15s;
+  }
+  .tab:hover{color:#cfe0f0;border-color:#2b4157}
+  .tab.on{background:#10332f;border-color:rgba(46,230,197,.55);color:#b6fff3}
+  main{flex:1;display:flex;min-height:0}
+  .stage{position:relative;flex:1;min-width:0}
+  .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+  .stage.drag canvas{cursor:grabbing}
+  .hint{position:absolute;left:18px;bottom:12px;font-size:11.5px;color:#56697d;pointer-events:none;letter-spacing:.02em}
+  .side{
+    width:344px;flex:none;padding:18px 20px 40px;overflow-y:auto;
+    border-left:1px solid var(--line);
+    background:linear-gradient(180deg,#0d141c,#090e15);
+    overscroll-behavior:contain;
+  }
+  .side::-webkit-scrollbar{width:8px}
+  .side::-webkit-scrollbar-thumb{background:#1b2836;border-radius:4px}
+  .block{margin-bottom:22px}
+  .block h2{
+    margin:0 0 10px;font-size:10.5px;font-weight:600;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--muted);
+  }
+  .legend{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:14px;font-size:11.5px;color:var(--muted)}
+  .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:1px}
+  .ctl{display:grid;grid-template-columns:46px 1fr 54px;align-items:center;gap:10px;margin-bottom:9px}
+  .ctl label{font-size:12px;color:#a9bccd}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:3px;border-radius:2px;
+    background:#22303f;outline:none;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:#d5e9ff;border:2px solid #0a1118;box-shadow:0 0 0 1px #46698c;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:13px;height:13px;border-radius:50%;background:#d5e9ff;border:2px solid #0a1118;
+  }
+  .val{font-family:var(--mono);font-size:12px;text-align:right;color:#cfe0f0;font-variant-numeric:tabular-nums}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+  .act{
+    flex:1 1 84px;background:#101b25;color:#cfdde9;border:1px solid var(--line);
+    padding:7px 10px;border-radius:8px;cursor:pointer;font:inherit;font-size:12.5px;transition:.15s;
+  }
+  .act:hover{background:#15222f;border-color:#2c4155}
+  .act.on{background:#0f3a38;border-color:rgba(46,230,197,.5);color:#b6fff3}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:11.5px;color:var(--muted);
+  }
+  .chip b{color:var(--text);font-family:var(--mono);font-weight:600;font-variant-numeric:tabular-nums}
+  .meter{height:5px;border-radius:3px;background:#1a2532;overflow:hidden;margin:12px 0 10px}
+  .meter > i{display:block;height:100%;width:0;background:var(--teal);transition:width .08s linear,background .2s}
+  .formula{
+    font-family:var(--mono);font-size:12.5px;text-align:center;color:#bfe6ff;
+    background:#0a121a;border:1px solid #1a2836;border-radius:8px;padding:9px 10px;margin-bottom:10px;
+  }
+  .note{font-size:12.5px;line-height:1.72;color:#9db0c3;border-left:2px solid #22384b;padding-left:12px}
+  .note + .note{margin-top:12px}
+  .note b{color:#e6f1fb;font-weight:600}
+  .note code{font-family:var(--mono);font-size:11.5px;color:#8fd8ff;background:#0b1822;padding:1px 5px;border-radius:4px}
+  .qbox{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .qbox div{background:#0a121a;border:1px solid #1a2836;border-radius:8px;padding:7px 2px;text-align:center}
+  .qbox span{display:block;font-size:10px;color:var(--muted);letter-spacing:.1em}
+  .qbox b{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums}
+  #circle{display:block;width:100%;height:172px;margin-top:4px}
+  [hidden]{display:none!important}
+  @media (max-width:920px){
+    main{flex-direction:column}
+    .side{width:auto;height:48%;border-left:none;border-top:1px solid var(--line);padding:16px 18px 30px}
+    .stage{min-height:52%}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>3D 旋转可视化 <span>· 万向锁 / 双重覆盖</span></h1>
+    <div class="tabs">
+      <button class="tab on" data-tab="gimbal">① 万向锁</button>
+      <button class="tab" data-tab="cover">② 双重覆盖</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="stage" id="stage">
+      <canvas id="scene"></canvas>
+      <div class="hint">拖动旋转视角 · 滚轮缩放</div>
+    </div>
+
+    <aside class="side">
+      <!-- ============ 万向锁 ============ -->
+      <div id="panel-gimbal">
+        <div class="block">
+          <h2>三个环的角度</h2>
+          <div class="legend">
+            <span><i style="background:var(--amber)"></i>Yaw 外环</span>
+            <span><i style="background:var(--cyan)"></i>Pitch 中环</span>
+            <span><i style="background:var(--pink)"></i>Roll 内环</span>
+          </div>
+          <div class="ctl"><label>Yaw</label><input id="yaw" type="range" min="-180" max="180" step="0.5" value="35"><span class="val" id="yawV">35°</span></div>
+          <div class="ctl"><label>Pitch</label><input id="pitch" type="range" min="-90" max="90" step="0.5" value="20"><span class="val" id="pitchV">20°</span></div>
+          <div class="ctl"><label>Roll</label><input id="roll" type="range" min="-180" max="180" step="0.5" value="-25"><span class="val" id="rollV">-25°</span></div>
+          <div class="row">
+            <button class="act" id="btnLock">演示锁死</button>
+            <button class="act" id="btnReset">复位</button>
+          </div>
+        </div>
+
+        <div class="block">
+          <h2>状态</h2>
+          <div class="chips">
+            <div class="chip">自由度 <b id="dof">3</b></div>
+            <div class="chip">两轴夹角 <b id="axisAngle">90.0°</b></div>
+            <div class="chip">yaw/roll 互替差 <b id="swapDiff">0.000</b></div>
+          </div>
+          <div class="meter"><i id="meterFill"></i></div>
+          <div class="formula" id="formula">R = Ry(yaw) · Rx(pitch) · Rz(roll)</div>
+          <div class="note" id="lockNote">三个角按固定顺序串联：外环带中环、中环带内环。每个环只能绕自己那根轴转。</div>
+        </div>
+
+        <div class="block">
+          <h2>锁死时发生了什么</h2>
+          <div class="note">
+            pitch 到 <b>±90°</b> 时，内环的 z 轴被转到 <b>±Y</b>，正好与外环的 yaw 轴重合：
+            yaw 和 roll 转的是<b>同一根轴</b>，两个角加起来只剩一个效果。
+          </div>
+          <div class="note">
+            于是姿态从 3 个自由度掉到 <b>2 个</b>，并且有<b>无穷多组</b> (yaw, roll) 映射到同一个姿态。
+            求逆（从矩阵/四元数反解欧拉角）会在此处分叉，连续插值时角速度也会突变——这就是万向锁。
+          </div>
+          <div class="note">
+            注意它不是"姿态卡住了"，物体照样能转，只是<b>少了一个可控方向</b>；四元数/旋转矩阵没有这种参数化奇点。
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 双重覆盖 ============ -->
+      <div id="panel-cover" hidden>
+        <div class="block">
+          <h2>绕一根轴连续转 θ</h2>
+          <div class="ctl"><label>θ</label><input id="theta" type="range" min="0" max="720" step="1" value="0"><span class="val" id="thetaV">0°</span></div>
+          <div class="row">
+            <button class="act" id="btn360">转一周</button>
+            <button class="act" id="btn720">转两周</button>
+            <button class="act" id="btnPlay">自动播放</button>
+          </div>
+          <div class="row" id="axisRow">
+            <button class="act on" data-axis="2">轴 Z</button>
+            <button class="act" data-axis="0">轴 X</button>
+            <button class="act" data-axis="1">轴 Y</button>
+          </div>
+        </div>
+
+        <div class="block">
+          <h2 style="text-transform:none;letter-spacing:.04em;font-family:var(--mono);font-size:11px">四元数 q = ( cos θ/2, sin θ/2 · n̂ )</h2>
+          <div class="qbox">
+            <div><span>w</span><b id="qw">1.000</b></div>
+            <div><span>x</span><b id="qx">0.000</b></div>
+            <div><span>y</span><b id="qy">0.000</b></div>
+            <div><span>z</span><b id="qz">0.000</b></div>
+          </div>
+          <div class="chips" style="margin-top:10px">
+            <div class="chip">姿态与 θ=0 的差 <b id="poseDiff">0.000</b></div>
+            <div class="chip">R(q) 与 R(−q) 的差 <b id="negDot">0.000</b></div>
+          </div>
+        </div>
+
+        <div class="block">
+          <h2>四元数空间（半角平面）</h2>
+          <canvas id="circle"></canvas>
+          <div class="note" style="margin-top:8px">
+            姿态每转 360°，四元数只走半圈；<b>θ=360° 时 q = −1</b>，姿态却和 θ=0 完全一样。
+            转满 720° 才回到 +1。
+          </div>
+        </div>
+
+        <div class="block">
+          <h2>为什么叫双重覆盖</h2>
+          <div class="note">
+            旋转矩阵是四元数的"二次型"：<code>R(q) = R(−q)</code>。同一个姿态对应 S³ 上<b>一对对径点</b>，
+            映射 <code>S³ → SO(3)</code> 是 <b>2 对 1</b> 的覆盖，SO(3) ≅ S³/{±1}。
+          </div>
+          <div class="note">
+            左边球里每个点代表"轴 × 角度"，半径是 π，边界的对径点代表同一个旋转。
+            连续转一圈的路径走到边界后会"跳"到对面——说明这个环在 SO(3) 里<b>无法收缩</b>；
+            转两圈则可以（皮带戏法 / 盘子戏法）。即 <code>π₁(SO(3)) = ℤ₂</code>。
+          </div>
+          <div class="note">
+            实用后果：slerp / 关键帧混合前要先看 <code>dot(q1,q2)</code>，<b>为负就取反 q2</b>，
+            否则会沿"长弧"插值、物体绕远路；姿态平均、四元数误差也要对 ±q 做归一。
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ============================================================
+   math
+   ============================================================ */
+const TAU = Math.PI * 2;
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const vsub  = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const vscale= (a, s) => [a[0]*s, a[1]*s, a[2]*s];
+const vdot  = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const vcross= (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const vlen  = a => Math.sqrt(vdot(a, a));
+const vnorm = a => { const l = vlen(a) || 1; return vscale(a, 1/l); };
+
+function matMul(A, B){
+  const C = new Array(9);
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 3; j++){
+      let s = 0;
+      for (let k = 0; k < 3; k++) s += A[i*3+k] * B[k*3+j];
+      C[i*3+j] = s;
+    }
+  return C;
+}
+function matVec(M, v){
+  return [ M[0]*v[0]+M[1]*v[1]+M[2]*v[2],
+           M[3]*v[0]+M[4]*v[1]+M[5]*v[2],
+           M[6]*v[0]+M[7]*v[1]+M[8]*v[2] ];
+}
+function rotX(a){ const c = Math.cos(a), s = Math.sin(a); return [1,0,0, 0,c,-s, 0,s,c]; }
+function rotY(a){ const c = Math.cos(a), s = Math.sin(a); return [c,0,s, 0,1,0, -s,0,c]; }
+function rotZ(a){ const c = Math.cos(a), s = Math.sin(a); return [c,-s,0, s,c,0, 0,0,1]; }
+function axisAngle(axis, t){
+  const x = axis[0], y = axis[1], z = axis[2];
+  const c = Math.cos(t), s = Math.sin(t), C = 1 - c;
+  return [
+    C*x*x + c,   C*x*y - s*z, C*x*z + s*y,
+    C*x*y + s*z, C*y*y + c,   C*y*z - s*x,
+    C*x*z - s*y, C*y*z + s*x, C*z*z + c
+  ];
+}
+function poseDiff(A, B){
+  let m = 0;
+  for (let i = 0; i < 9; i++) m = Math.max(m, Math.abs(A[i] - B[i]));
+  return m;
+}
+function quatToMat(q){
+  const w = q[0], x = q[1], y = q[2], z = q[3];
+  return [
+    1-2*(y*y+z*z), 2*(x*y-w*z),   2*(x*z+w*y),
+    2*(x*y+w*z),   1-2*(x*x+z*z), 2*(y*z-w*x),
+    2*(x*z-w*y),   2*(y*z+w*x),   1-2*(x*x+y*y)
+  ];
+}
+const IDENTITY = [1,0,0, 0,1,0, 0,0,1];
+
+/* ============================================================
+   camera + canvas
+   ============================================================ */
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+let W = 1, H = 1, DPR = 1, bgGrad = null;
+
+const cam = { yaw: 0.95, pitch: 0.40, dist: 7.8, fov: 48 * D2R };
+const CAM = { eye:[0,0,8], fwd:[0,0,-1], right:[1,0,0], up:[0,1,0] };
+
+function updateCam(){
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const cy = Math.cos(cam.yaw),   sy = Math.sin(cam.yaw);
+  CAM.eye = [cam.dist*cp*sy, cam.dist*sp, cam.dist*cp*cy];
+  CAM.fwd = vnorm(vscale(CAM.eye, -1));
+  CAM.right = vnorm(vcross(CAM.fwd, [0,1,0]));
+  CAM.up = vcross(CAM.right, CAM.fwd);
+}
+
+function resize(){
+  const r = canvas.getBoundingClientRect();
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = Math.max(1, r.width);
+  H = Math.max(1, r.height);
+  canvas.width  = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  bgGrad = ctx.createRadialGradient(W*0.62, H*0.12, 0, W*0.62, H*0.12, Math.max(W, H)*0.95);
+  bgGrad.addColorStop(0, '#101a24');
+  bgGrad.addColorStop(1, '#06090d');
+}
+
+function makeView(cx, cy, h, zoom){
+  return { cx, cy, h, zoom: zoom || 1, items: [] };
+}
+function project(p, view){
+  const e = CAM.eye;
+  const dx = p[0]-e[0], dy = p[1]-e[1], dz = p[2]-e[2];
+  const xc = dx*CAM.right[0] + dy*CAM.right[1] + dz*CAM.right[2];
+  const yc = dx*CAM.up[0]    + dy*CAM.up[1]    + dz*CAM.up[2];
+  const zc = dx*CAM.fwd[0]   + dy*CAM.fwd[1]   + dz*CAM.fwd[2];
+  if (zc < 0.12) return null;
+  const f = (view.h * 0.5 / Math.tan(cam.fov * 0.5)) * view.zoom;
+  return [ f * xc / zc, -f * yc / zc, zc ];
+}
+function vLine(view, a, b, o){
+  const A = project(a, view), B = project(b, view);
+  if (!A || !B) return;
+  view.items.push({ k:'l', p:[A,B], z:(A[2]+B[2])*0.5, o:o||{} });
+}
+function vPoly(view, pts, o){
+  const ps = [];
+  for (const p of pts){ const q = project(p, view); if (!q) return; ps.push(q); }
+  let z = 0; for (const q of ps) z += q[2]; z /= ps.length;
+  view.items.push({ k:'p', p:ps, z, o:o||{} });
+}
+function vDot(view, p, r, o){
+  const A = project(p, view);
+  if (!A) return;
+  view.items.push({ k:'c', p:[A], z:A[2], o:Object.assign({ r }, o||{}) });
+}
+function vText(view, p, text, o){
+  const A = project(p, view);
+  if (!A) return;
+  view.items.push({ k:'t', p:[A], z:A[2], text, o:o||{} });
+}
+function flushView(g, view){
+  g.save();
+  g.translate(view.cx, view.cy);
+  view.items.sort((a, b) => {
+    const at = a.k === 't', bt = b.k === 't';
+    if (at !== bt) return at ? 1 : -1;
+    return b.z - a.z;
+  });
+  for (const it of view.items){
+    const o = it.o;
+    g.globalAlpha = (o.alpha === undefined) ? 1 : o.alpha;
+    g.shadowBlur = o.glow || 0;
+    if (o.glow) g.shadowColor = o.glowColor || o.stroke || o.fill || '#fff';
+
+    if (it.k === 'l'){
+      g.beginPath();
+      g.moveTo(it.p[0][0], it.p[0][1]);
+      g.lineTo(it.p[1][0], it.p[1][1]);
+      g.strokeStyle = o.stroke || '#fff';
+      g.lineWidth = o.w || 1;
+      g.lineCap = 'round';
+      g.setLineDash(o.dash || []);
+      g.stroke();
+      g.setLineDash([]);
+    } else if (it.k === 'p'){
+      g.beginPath();
+      it.p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]));
+      g.closePath();
+      if (o.fill){ g.fillStyle = o.fill; g.fill(); }
+      if (o.stroke){ g.strokeStyle = o.stroke; g.lineWidth = o.w || 1; g.stroke(); }
+    } else if (it.k === 'c'){
+      g.beginPath();
+      g.arc(it.p[0][0], it.p[0][1], o.r, 0, TAU);
+      g.fillStyle = o.fill || '#fff';
+      g.fill();
+      if (o.stroke){ g.strokeStyle = o.stroke; g.lineWidth = o.w || 1; g.stroke(); }
+    } else if (it.k === 't'){
+      g.font = o.font || '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      g.fillStyle = o.fill || '#93a8bc';
+      g.textAlign = o.align || 'center';
+      g.textBaseline = o.baseline || 'middle';
+      g.fillText(it.text, it.p[0][0] + (o.dx || 0), it.p[0][1] + (o.dy || 0));
+    }
+  }
+  g.restore();
+  g.globalAlpha = 1;
+  g.shadowBlur = 0;
+  view.items.length = 0;
+}
+
+/* ============================================================
+   state
+   ============================================================ */
+const state = {
+  tab: 'gimbal',
+  yaw: 35, pitch: 20, roll: -25,
+  theta: 0,
+  axis: [0, 0, 1],
+  playing: false
+};
+let tween = null;
+
+/* ============================================================
+   scene pieces
+   ============================================================ */
+const COL = {
+  amber:'#ffc84a', cyan:'#4fc3ff', pink:'#ff5fa8',
+  red:'#ff5a5a', teal:'#2ee6c5'
+};
+
+function ringPoints(M, plane, radius, n){
+  const pts = [];
+  for (let i = 0; i <= n; i++){
+    const t = i / n * TAU, c = Math.cos(t), s = Math.sin(t);
+    let p;
+    if (plane === 'XZ') p = [radius*c, 0, radius*s];
+    else if (plane === 'YZ') p = [0, radius*c, radius*s];
+    else p = [radius*c, radius*s, 0];
+    pts.push(matVec(M, p));
+  }
+  return pts;
+}
+const RING_AXIS = { XZ:[0,1,0], YZ:[1,0,0], XY:[0,0,1] };
+
+function drawRing(view, M, plane, radius, color, alpha){
+  const pts = ringPoints(M, plane, radius, 72);
+  for (let i = 0; i < pts.length - 1; i++){
+    vLine(view, pts[i], pts[i+1], { stroke: color, w: 2.3, alpha: (alpha === undefined ? .95 : alpha) });
+  }
+  const ax = matVec(M, RING_AXIS[plane]);
+  vLine(view, vscale(ax, -radius*1.16), vscale(ax, radius*1.16),
+        { stroke: color, w: 1, alpha: .38, dash: [3,5] });
+  return ax;
+}
+
+function drawPolarGrid(view, y){
+  const r0 = 1.15, dr = 0.95;
+  for (let i = 0; i < 4; i++){
+    const r = r0 + i*dr, n = 48;
+    for (let j = 0; j < n; j++){
+      const a1 = j/n*TAU, a2 = (j+1)/n*TAU;
+      vLine(view,
+        [r*Math.cos(a1), y, r*Math.sin(a1)],
+        [r*Math.cos(a2), y, r*Math.sin(a2)],
+        { stroke:'#5f9bc4', w:1, alpha:.055 });
+    }
+  }
+  for (let i = 0; i < 12; i++){
+    const a = i/12*TAU;
+    vLine(view, [0,y,0], [3.4*Math.cos(a), y, 3.4*Math.sin(a)],
+          { stroke:'#5f9bc4', w:1, alpha:.04 });
+  }
+}
+
+const CUBE_V = [
+  [-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],
+  [-1,-1, 1],[1,-1, 1],[1,1, 1],[-1,1, 1]
+];
+const CUBE_F = [
+  { i:[4,5,6,7], n:[0,0,1],  c:[26,146,166] },
+  { i:[1,0,3,2], n:[0,0,-1], c:[40,54,70]  },
+  { i:[5,1,2,6], n:[1,0,0],  c:[96,108,124] },
+  { i:[0,4,7,3], n:[-1,0,0], c:[52,66,84]  },
+  { i:[7,6,2,3], n:[0,1,0],  c:[132,172,194] },
+  { i:[0,1,5,4], n:[0,-1,0], c:[26,36,48]  }
+];
+const CUBE_E = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+const LIGHT = vnorm([0.45, 0.82, 0.38]);
+
+function drawCube(view, M, size){
+  const V = CUBE_V.map(v => matVec(M, vscale(v, size)));
+  for (const f of CUBE_F){
+    const n = matVec(M, f.n);
+    const sh = 0.42 + 0.72 * Math.max(0, vdot(n, LIGHT));
+    const c = f.c.map(x => Math.min(255, Math.round(x * sh)));
+    vPoly(view, f.i.map(i => V[i]), {
+      fill: `rgba(${c[0]},${c[1]},${c[2]},0.97)`,
+      stroke: 'rgba(190,235,255,0.20)',
+      w: 1
+    });
+  }
+  for (const e of CUBE_E){
+    vLine(view, V[e[0]], V[e[1]], { stroke:'rgba(190,235,255,0.28)', w:1 });
+  }
+}
+
+function drawBodyAxes(view, M, len){
+  vLine(view, [0,0,0], matVec(M, [len,0,0]), { stroke:'#ff7b7b', w:2 });
+  vLine(view, [0,0,0], matVec(M, [0,len,0]), { stroke:'#6bff9a', w:2 });
+  vLine(view, [0,0,0], matVec(M, [0,0,len]), { stroke:'#6bb8ff', w:2 });
+}
+
+/* ============================================================
+   tab 1 — gimbal lock
+   ============================================================ */
+function drawGimbal(g){
+  const view = makeView(W*0.5, H*0.53, H, 1);
+
+  const y = state.yaw * D2R, p = state.pitch * D2R, r = state.roll * D2R;
+  const Ry = rotY(y), Rx = rotX(p), Rz = rotZ(r);
+  const R2 = matMul(Ry, Rx);
+  const R3 = matMul(R2, Rz);
+
+  const innerAxis = matVec(R2, [0,0,1]);
+  const align = Math.abs(vdot(innerAxis, [0,1,0]));
+  const locked = align > 0.9995;
+
+  drawPolarGrid(view, -1.85);
+
+  const A = 2.55;
+  vLine(view, [-A,0,0], [A,0,0], { stroke:'#ff6b6b', alpha:.30, w:1 });
+  vLine(view, [0,-A,0], [0,A,0], { stroke:'#6bff9a', alpha:.30, w:1 });
+  vLine(view, [0,0,-A], [0,0,A], { stroke:'#6bb8ff', alpha:.30, w:1 });
+
+  drawRing(view, Ry, 'XZ', 1.98, COL.amber);
+  drawRing(view, R2, 'YZ', 1.64, COL.cyan);
+  drawRing(view, R3, 'XY', 1.32, COL.pink);
+
+  if (locked){
+    const sgn = state.pitch >= 0 ? 1 : -1;
+    const ax = vscale(innerAxis, sgn);
+    vLine(view, vscale(ax, -2.3), vscale(ax, 2.3),
+          { stroke: COL.red, w: 2.4, alpha: .95, glow: 14, glowColor: 'rgba(255,90,90,.85)' });
+  }
+
+  drawCube(view, R3, 0.5);
+  drawBodyAxes(view, R3, 1.13);
+
+  if (!locked){
+    vText(view, vscale(matVec(Ry, [0,1,0]), 2.2), 'yaw',
+          { fill:'rgba(255,200,74,.85)', font:'11px ui-monospace, monospace' });
+  }
+
+  flushView(g, view);
+
+  if (locked) badge(g, '内环轴 ↔ 外环轴 重合 · 只剩 2 个自由度', 'rgba(255,90,90,');
+}
+
+function badge(g, text, rgb){
+  g.save();
+  g.font = '600 12px -apple-system, "PingFang SC", sans-serif';
+  const tw = g.measureText(text).width;
+  const bw = tw + 30, bh = 30;
+  const bx = W/2 - bw/2, by = H - 78;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(bx, by, bw, bh, 15);
+  else g.rect(bx, by, bw, bh);
+  g.fillStyle = rgb + '0.12)';
+  g.fill();
+  g.strokeStyle = rgb + '0.45)';
+  g.lineWidth = 1;
+  g.stroke();
+  g.fillStyle = rgb + '0.95)';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, W/2, by + bh/2 + 0.5);
+  g.restore();
+}
+
+/* ============================================================
+   tab 2 — double cover
+   ============================================================ */
+const R_BALL = 2.2;
+
+function rotVecPos(thetaRad, axis, R){
+  const t = ((thetaRad % TAU) + TAU) % TAU;
+  const a = (t <= Math.PI) ? t : t - TAU;
+  const k = R / Math.PI * a;
+  return vscale(axis, k);
+}
+
+function drawSphereWire(view, R){
+  const col = { stroke:'#33506a', w:1, alpha:.85 };
+  for (let m = 0; m < 6; m++){
+    const phi = m * Math.PI / 6, cx = Math.cos(phi), sz = Math.sin(phi);
+    let prev = null;
+    for (let i = 0; i <= 60; i++){
+      const t = i/60*TAU;
+      const p = [R*cx*Math.sin(t), R*Math.cos(t), R*sz*Math.sin(t)];
+      if (prev) vLine(view, prev, p, col);
+      prev = p;
+    }
+  }
+  for (let k = 1; k < 6; k++){
+    const lat = -Math.PI/2 + k*Math.PI/6;
+    const rr = R*Math.cos(lat), yy = R*Math.sin(lat);
+    let prev = null;
+    for (let i = 0; i <= 60; i++){
+      const t = i/60*TAU;
+      const p = [rr*Math.cos(t), yy, rr*Math.sin(t)];
+      if (prev) vLine(view, prev, p, col);
+      prev = p;
+    }
+  }
+}
+
+function drawCover(g){
+  const axis = state.axis;
+  const th = state.theta * D2R;
+  const compact = W < 820;
+
+  const ball = makeView(compact ? W*0.5 : W*0.355, compact ? H*0.30 : H*0.53,
+                        compact ? H*0.54 : H*0.92, 1);
+  const body = makeView(compact ? W*0.5 : W*0.79, compact ? H*0.73 : H*0.55,
+                        compact ? H*0.34 : H*0.58, compact ? 1.9 : 1.75);
+
+  /* ---- 旋转矢量球 ---- */
+  drawSphereWire(ball, R_BALL);
+
+  const A = 2.9;
+  vLine(ball, [-A,0,0], [A,0,0], { stroke:'#ff6b6b', alpha:.20, w:1 });
+  vLine(ball, [0,-A,0], [0,A,0], { stroke:'#6bff9a', alpha:.20, w:1 });
+  vLine(ball, [0,0,-A], [0,0,A], { stroke:'#6bb8ff', alpha:.20, w:1 });
+
+  vLine(ball, vscale(axis, -R_BALL), vscale(axis, R_BALL),
+        { stroke: COL.pink, alpha:.35, w:1.2, dash:[4,5] });
+
+  const bPos = vscale(axis,  R_BALL);
+  const bNeg = vscale(axis, -R_BALL);
+  vDot(ball, bPos, 4, { fill:'#ff5fa8', alpha:.75, glow:10, glowColor:'rgba(255,95,168,.8)' });
+  vDot(ball, bNeg, 4, { fill:'#ff5fa8', alpha:.75, glow:10, glowColor:'rgba(255,95,168,.8)' });
+  vText(ball, vscale(axis, R_BALL*1.16), 'π·n̂', { fill:'#ff9ac8', dx:0, dy:0 });
+  vText(ball, vscale(axis, -R_BALL*1.16), '−π·n̂', { fill:'#ff9ac8' });
+  vText(ball, [0,-0.16,0], '0', { fill:'#8fb4cf', dx:0, dy:10 });
+
+  let prev = null;
+  const step = 2;
+  for (let d = 0; d <= state.theta + 0.001; d += step){
+    const t = Math.min(d, state.theta);
+    const pos = rotVecPos(t * D2R, axis, R_BALL);
+    const hue = 170 + 160 * (t / 720);
+    const col = `hsl(${hue.toFixed(0)},92%,62%)`;
+    if (prev && vlen(vsub(pos, prev)) < R_BALL * 0.6){
+      vLine(ball, prev, pos, { stroke: col, w: 2.6, alpha: .95 });
+    }
+    prev = pos;
+  }
+
+  const now = rotVecPos(th, axis, R_BALL);
+  const hueNow = 170 + 160 * (state.theta / 720);
+  vDot(ball, now, 5.5, {
+    fill: `hsl(${hueNow.toFixed(0)},95%,66%)`,
+    glow: 18, glowColor: `hsla(${hueNow.toFixed(0)},95%,66%,.9)`
+  });
+
+  /* ---- 刚体姿态 ---- */
+  const R = axisAngle(axis, th);
+  vLine(body, vscale(axis, -2.0), vscale(axis, 2.0),
+        { stroke:'#5c7e99', alpha:.55, w:1, dash:[4,5] });
+  drawCube(body, R, 0.62);
+
+  flushView(g, ball);
+  flushView(g, body);
+
+  /* ---- captions ---- */
+  g.save();
+  g.font = '11.5px -apple-system, "PingFang SC", sans-serif';
+  g.textAlign = 'center';
+  g.fillStyle = '#6a8299';
+  g.fillText('旋转矢量空间：半径 π 的球 · 边界对径点 = 同一个旋转',
+             ball.cx, compact ? 16 : 22);
+  g.fillText('刚体姿态', body.cx, compact ? H*0.53 : 22);
+
+  if (!compact){
+    g.strokeStyle = '#141f2a';
+    g.beginPath();
+    g.moveTo(W*0.595, 44);
+    g.lineTo(W*0.595, H - 44);
+    g.stroke();
+  }
+  g.restore();
+}
+
+/* ============================================================
+   small circle plot (quaternion half-angle)
+   ============================================================ */
+const circleCanvas = document.getElementById('circle');
+const cg = circleCanvas.getContext('2d');
+
+function drawCirclePlot(){
+  const cw = circleCanvas.clientWidth || 280;
+  const ch = circleCanvas.clientHeight || 172;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (circleCanvas.width !== Math.round(cw*dpr) || circleCanvas.height !== Math.round(ch*dpr)){
+    circleCanvas.width = Math.round(cw*dpr);
+    circleCanvas.height = Math.round(ch*dpr);
+  }
+  cg.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cg.clearRect(0, 0, cw, ch);
+
+  const cx = cw/2, cy = ch/2 + 6;
+  const R = Math.min(cw*0.33, ch*0.38);
+  const phi = state.theta * D2R / 2;
+
+  cg.strokeStyle = '#22303e';
+  cg.lineWidth = 1;
+  cg.beginPath(); cg.arc(cx, cy, R, 0, TAU); cg.stroke();
+
+  cg.beginPath();
+  cg.moveTo(cx - R - 16, cy);
+  cg.lineTo(cx + R + 16, cy);
+  cg.strokeStyle = '#1d2a38';
+  cg.stroke();
+
+  cg.strokeStyle = '#2ee6c5';
+  cg.lineWidth = 2;
+  cg.beginPath();
+  cg.arc(cx, cy, R, 0, -phi, true);
+  cg.stroke();
+
+  const px = cx + R*Math.cos(phi), py = cy - R*Math.sin(phi);
+  const ax = cx + R*Math.cos(phi + Math.PI), ay = cy - R*Math.sin(phi + Math.PI);
+
+  cg.fillStyle = '#dff3ff';
+  cg.beginPath(); cg.arc(px, py, 4.5, 0, TAU); cg.fill();
+
+  cg.strokeStyle = 'rgba(255,95,168,.18)';
+  cg.lineWidth = 1;
+  cg.beginPath(); cg.moveTo(px, py); cg.lineTo(ax, ay); cg.stroke();
+
+  cg.fillStyle = 'rgba(255,95,168,.55)';
+  cg.beginPath(); cg.arc(ax, ay, 3.2, 0, TAU); cg.fill();
+
+  cg.font = '10.5px ui-monospace, Menlo, monospace';
+  cg.textAlign = 'center';
+  cg.textBaseline = 'middle';
+  cg.fillStyle = '#7f93a8';
+  cg.fillText('+1', cx + R + 20, cy);
+  cg.fillText('−1', cx - R - 20, cy);
+  cg.fillStyle = '#8fd8ff';
+  cg.fillText('q', px + 12, py - 10);
+  cg.fillStyle = 'rgba(255,140,195,.8)';
+  cg.fillText('−q', ax + 14, ay + 11);
+
+  cg.fillStyle = '#5f7288';
+  cg.font = '10px -apple-system, "PingFang SC", sans-serif';
+  cg.fillText('w 轴 →', cx, ch - 8);
+}
+
+/* ============================================================
+   panel update
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const ui = {
+  yaw: $('yaw'), pitch: $('pitch'), roll: $('roll'),
+  yawV: $('yawV'), pitchV: $('pitchV'), rollV: $('rollV'),
+  dof: $('dof'), axisAngle: $('axisAngle'), swapDiff: $('swapDiff'),
+  meterFill: $('meterFill'), formula: $('formula'), lockNote: $('lockNote'),
+  theta: $('theta'), thetaV: $('thetaV'),
+  qw: $('qw'), qx: $('qx'), qy: $('qy'), qz: $('qz'),
+  poseDiff: $('poseDiff'), negDot: $('negDot'),
+  btnPlay: $('btnPlay')
+};
+function setText(el, t){ if (el._t !== t){ el._t = t; el.textContent = t; } }
+function fix0(v){ return (Math.abs(v) < 0.0005 ? 0 : v).toFixed(3); }
+
+function updateGimbalPanel(){
+  const y = state.yaw * D2R, p = state.pitch * D2R, r = state.roll * D2R;
+  const Ry = rotY(y), Rx = rotX(p), Rz = rotZ(r);
+  const R2 = matMul(Ry, Rx);
+  const R = matMul(R2, Rz);
+
+  const innerAxis = matVec(R2, [0,0,1]);
+  const align = Math.abs(vdot(innerAxis, [0,1,0]));
+  const locked = align > 0.9995;
+  const sgn = state.pitch >= 0 ? 1 : -1;
+
+  setText(ui.yawV,   state.yaw.toFixed(0) + '°');
+  setText(ui.pitchV, state.pitch.toFixed(0) + '°');
+  setText(ui.rollV,  state.roll.toFixed(0) + '°');
+
+  setText(ui.dof, locked ? '2' : '3');
+  setText(ui.axisAngle, (Math.acos(Math.min(1, align)) * R2D).toFixed(1) + '°');
+
+  const swapped = matMul(matMul(rotY((state.yaw + 15) * D2R), Rx), rotZ((state.roll + sgn*15) * D2R));
+  setText(ui.swapDiff, poseDiff(swapped, R).toFixed(3));
+
+  ui.meterFill.style.width = (align * 100).toFixed(1) + '%';
+  ui.meterFill.style.background = locked ? '#ff5a5a' : (align > 0.8 ? '#ffc84a' : '#2ee6c5');
+
+  if (locked){
+    const sign = sgn > 0 ? '−' : '+';
+    setText(ui.formula, `R = Ry(yaw ${sign} roll) · Rx(±90°)`);
+    setText(ui.lockNote, `pitch = ${state.pitch.toFixed(0)}°：内环 z 轴转到 ±Y，与外环轴重合 —— yaw 与 roll 作用在同一根轴上，姿态只剩 2 个自由度。`);
+  } else {
+    setText(ui.formula, 'R = Ry(yaw) · Rx(pitch) · Rz(roll)');
+    setText(ui.lockNote, '三个角按固定顺序串联：外环带中环、中环带内环。每个环只能绕自己那根轴转。');
+  }
+}
+
+function updateCoverPanel(){
+  setText(ui.thetaV, state.theta.toFixed(0) + '°');
+
+  const th = state.theta * D2R;
+  const w = Math.cos(th/2), s = Math.sin(th/2);
+  const q = [w, s*state.axis[0], s*state.axis[1], s*state.axis[2]];
+
+  setText(ui.qw, fix0(q[0]));
+  setText(ui.qx, fix0(q[1]));
+  setText(ui.qy, fix0(q[2]));
+  setText(ui.qz, fix0(q[3]));
+  setText(ui.poseDiff, poseDiff(quatToMat(q), IDENTITY).toFixed(3));
+  setText(ui.negDot, poseDiff(quatToMat(q), quatToMat(q.map(v => -v))).toFixed(3));
+
+  drawCirclePlot();
+}
+
+/* ============================================================
+   interaction
+   ============================================================ */
+function bindRange(el, key){
+  el.addEventListener('input', () => {
+    state[key] = parseFloat(el.value);
+    if (key === 'pitch' && tween && tween.kind === 'pitch') tween = null;
+    if (key === 'theta') { tween = null; state.playing = false; ui.btnPlay.classList.remove('on'); }
+  });
+}
+bindRange(ui.yaw, 'yaw');
+bindRange(ui.pitch, 'pitch');
+bindRange(ui.roll, 'roll');
+bindRange(ui.theta, 'theta');
+
+$('btnLock').addEventListener('click', () => {
+  const to = state.pitch < 0 ? -90 : 90;
+  tween = { kind:'pitch', t0: performance.now(), dur: 1100, from: state.pitch, to };
+});
+$('btnReset').addEventListener('click', () => {
+  tween = null;
+  state.yaw = 35; state.pitch = 20; state.roll = -25;
+  ui.yaw.value = 35; ui.pitch.value = 20; ui.roll.value = -25;
+});
+
+$('btn360').addEventListener('click', () => {
+  state.playing = false; ui.btnPlay.classList.remove('on');
+  state.theta = 0;
+  tween = { kind:'theta', t0: performance.now(), dur: 2200, from: 0, to: 360 };
+});
+$('btn720').addEventListener('click', () => {
+  state.playing = false; ui.btnPlay.classList.remove('on');
+  state.theta = 0;
+  tween = { kind:'theta', t0: performance.now(), dur: 4400, from: 0, to: 720 };
+});
+$('btnPlay').addEventListener('click', () => {
+  tween = null;
+  state.playing = !state.playing;
+  $('btnPlay').classList.toggle('on', state.playing);
+});
+document.querySelectorAll('#axisRow .act').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const i = parseInt(btn.dataset.axis, 10);
+    state.axis = [0, 0, 0];
+    state.axis[i] = 1;
+    document.querySelectorAll('#axisRow .act').forEach(b => b.classList.toggle('on', b === btn));
+  });
+});
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.tab = btn.dataset.tab;
+    document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b === btn));
+    $('panel-gimbal').hidden = state.tab !== 'gimbal';
+    $('panel-cover').hidden  = state.tab !== 'cover';
+    if (state.tab === 'cover') drawCirclePlot();
+  });
+});
+
+/* orbit + zoom */
+let drag = null;
+canvas.addEventListener('pointerdown', e => {
+  drag = { x: e.clientX, y: e.clientY };
+  stage.classList.add('drag');
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return;
+  cam.yaw   -= (e.clientX - drag.x) * 0.0062;
+  cam.pitch = clamp(cam.pitch + (e.clientY - drag.y) * 0.0052, -1.32, 1.32);
+  drag = { x: e.clientX, y: e.clientY };
+});
+const endDrag = () => { drag = null; stage.classList.remove('drag'); };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  cam.dist = clamp(cam.dist * (1 + Math.sign(e.deltaY) * 0.08), 4, 18);
+}, { passive: false });
+
+/* ============================================================
+   loop
+   ============================================================ */
+function updateAnim(now, dt){
+  if (tween){
+    const k = clamp((now - tween.t0) / tween.dur, 0, 1);
+    const e = k < 0.5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2) / 2;
+    const v = tween.from + (tween.to - tween.from) * e;
+    if (tween.kind === 'pitch'){
+      state.pitch = v;
+      ui.pitch.value = v;
+    } else {
+      state.theta = v;
+      ui.theta.value = v;
+    }
+    if (k >= 1) tween = null;
+  } else if (state.playing && state.tab === 'cover'){
+    state.theta = (state.theta + 48 * dt) % 720;
+    ui.theta.value = state.theta;
+  }
+}
+
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  updateAnim(now, dt);
+  updateCam();
+
+  ctx.fillStyle = bgGrad || '#06090d';
+  ctx.fillRect(0, 0, W, H);
+
+  if (state.tab === 'gimbal'){
+    drawGimbal(ctx);
+    updateGimbalPanel();
+  } else {
+    drawCover(ctx);
+    updateCoverPanel();
+  }
+  requestAnimationFrame(frame);
+}
+
+/* boot */
+window.addEventListener('resize', () => {
+  resize();
+  if (state.tab === 'cover') drawCirclePlot();
+});
+resize();
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

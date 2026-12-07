@@ -1,0 +1,347 @@
+<title>手推车锁止结构图</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* 图版式：标题 + 图例条 + 3×2 机构卡片（示意图 / 原理 / 解锁），窄屏降为单列 */
+:root {
+  --bg: #eef1f3;
+  --card: #ffffff;
+  --plate: #f3f5f7;
+  --ink: #1e2830;
+  --ink-2: #5a6772;
+  --ink-3: #9aa5ae;
+  --rule: #dde2e6;
+  --lock: #1b5e93;
+  --lock-soft: #dcebf7;
+  --force: #c4621c;
+  --cable: #3f7f74;
+  --f-display: "Noto Serif SC", "Songti SC", serif;
+  --f-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171b; --card: #1b2228; --plate: #232c33; --ink: #e3e8ec; --ink-2: #a5b1ba; --ink-3: #66737d;
+    --rule: #2c363e; --lock: #6fb2e8; --lock-soft: #1d3446; --force: #ec9655; --cable: #7cc2b5; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171b; --card: #1b2228; --plate: #232c33; --ink: #e3e8ec; --ink-2: #a5b1ba; --ink-3: #66737d;
+  --rule: #2c363e; --lock: #6fb2e8; --lock-soft: #1d3446; --force: #ec9655; --cable: #7cc2b5; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); }
+.page {
+  max-width: 1240px; margin: 0 auto;
+  padding-block: 40px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px;
+}
+header { display: grid; gap: 14px; }
+h1 { margin: 0; font-family: var(--f-display); font-size: clamp(20px, 2.4vw, 28px); font-weight: 700; letter-spacing: .02em; text-wrap: balance; }
+h1 .no { color: var(--lock); margin-right: .6em; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 12px 16px; background: var(--card); border: 1px solid var(--rule); border-radius: 10px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.legend svg { width: 30px; height: 14px; flex: none; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 980px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--card); border: 1px solid var(--rule); border-radius: 14px; display: grid; grid-template-rows: auto auto 1fr; overflow: hidden; }
+.card-head { display: flex; align-items: baseline; gap: 10px; padding: 16px 18px 0; flex-wrap: wrap; }
+.tag { font-family: var(--f-mono); font-size: 13px; color: var(--lock); }
+.card h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.chips { margin-left: auto; display: flex; gap: 6px; }
+.chip { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rule); color: var(--ink-2); letter-spacing: .04em; white-space: nowrap; }
+.chip.self { border-color: var(--force); color: var(--force); }
+.fig { padding: 6px 10px 0; }
+.fig svg { display: block; width: 100%; height: auto; }
+dl { margin: 0; padding: 12px 18px 16px; border-top: 1px solid var(--rule); display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; line-height: 1.6; }
+dt { color: var(--ink-3); letter-spacing: .06em; }
+dd { margin: 0; color: var(--ink-2); }
+dd b { color: var(--ink); font-weight: 500; }
+.note { font-size: 13px; color: var(--ink-2); margin: 0; }
+
+/* SVG 图元 */
+svg text { font-family: var(--f-body); font-size: 11.5px; fill: var(--ink-2); }
+svg text.sym { font-family: var(--f-mono); font-size: 13px; fill: var(--force); }
+svg text.lk { fill: var(--lock); font-weight: 500; }
+.bar { stroke: var(--ink); stroke-width: 7; stroke-linecap: round; fill: none; }
+.bar-thin { stroke: var(--ink); stroke-width: 2; fill: none; }
+.wall { fill: var(--ink); }
+.wall-2 { fill: var(--ink-2); }
+.hinge { fill: var(--card); stroke: var(--ink); stroke-width: 2.5; }
+.ghost { stroke: var(--ink-3); stroke-width: 2; stroke-dasharray: 5 5; fill: none; }
+.dash { stroke: var(--ink-3); stroke-width: 1.2; stroke-dasharray: 6 5; fill: none; }
+.thin { stroke: var(--ink-3); stroke-width: 1; fill: none; }
+.lock-fill { fill: var(--lock); }
+.lock-soft { fill: var(--lock-soft); stroke: var(--lock); stroke-width: 3; }
+.lock-line { stroke: var(--lock); stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.cable { stroke: var(--cable); stroke-width: 3.5; fill: none; stroke-linecap: round; }
+.force { stroke: var(--force); stroke-width: 2.2; fill: none; }
+.motion { stroke: var(--lock); stroke-width: 2; fill: none; }
+.muted-arrow { stroke: var(--ink-3); stroke-width: 1.8; fill: none; }
+.plate { fill: var(--plate); stroke: var(--rule); stroke-width: 1.5; }
+.hatch { stroke: var(--ink-3); stroke-width: 1.2; }
+.head-force { fill: var(--force); }
+.head-lock { fill: var(--lock); }
+.head-muted { fill: var(--ink-3); }
+.thread { stroke: var(--card); stroke-width: 1.4; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="af" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-force" d="M0 0 L10 5 L0 10 Z"/></marker>
+    <marker id="al" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-lock" d="M0 0 L10 5 L0 10 Z"/></marker>
+    <marker id="am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-muted" d="M0 0 L10 5 L0 10 Z"/></marker>
+  </defs>
+</svg>
+
+<main class="page">
+  <header>
+    <h1><span class="no">图 2-3</span>露营手推车框架几何约束的典型锁止结构</h1>
+    <div class="legend" role="list">
+      <span role="listitem"><svg viewBox="0 0 30 14"><line x1="3" y1="7" x2="27" y2="7" class="bar" style="stroke-width:5"/></svg>刚性杆件</span>
+      <span role="listitem"><svg viewBox="0 0 30 14"><circle cx="15" cy="7" r="5" class="hinge"/></svg>铰接点</span>
+      <span role="listitem"><svg viewBox="0 0 30 14"><rect x="4" y="2" width="22" height="10" rx="2" class="lock-fill"/></svg>锁止功能件</span>
+      <span role="listitem"><svg viewBox="0 0 30 14"><line x1="3" y1="7" x2="27" y2="7" class="cable"/></svg>柔性索</span>
+      <span role="listitem"><svg viewBox="0 0 30 14"><line x1="3" y1="7" x2="24" y2="7" class="force" marker-end="url(#af)"/></svg>载荷 / 操作力</span>
+      <span role="listitem"><svg viewBox="0 0 30 14"><line x1="3" y1="7" x2="27" y2="7" class="ghost"/></svg>未锁止位置</span>
+    </div>
+  </header>
+
+  <section class="grid">
+
+    <!-- (a) 过死点自锁撑杆 -->
+    <article class="card">
+      <div class="card-head"><span class="tag">(a)</span><h2>过死点自锁撑杆</h2><div class="chips"><span class="chip">转动副</span><span class="chip self">载荷自增强</span></div></div>
+      <div class="fig">
+        <svg viewBox="0 0 360 200" role="img" aria-label="两根撑杆铰接，中间铰点越过死点线后被限位挡块挡住">
+          <!-- 固定铰支座 -->
+          <path d="M60 78 L47 58 L73 58 Z" class="plate" style="stroke:var(--ink-2)"/>
+          <path d="M300 78 L287 58 L313 58 Z" class="plate" style="stroke:var(--ink-2)"/>
+          <line x1="40" y1="58" x2="80" y2="58" class="bar-thin"/>
+          <line x1="280" y1="58" x2="320" y2="58" class="bar-thin"/>
+          <g class="hatch">
+            <line x1="44" y1="58" x2="50" y2="50"/><line x1="54" y1="58" x2="60" y2="50"/><line x1="64" y1="58" x2="70" y2="50"/><line x1="74" y1="58" x2="80" y2="50"/>
+            <line x1="284" y1="58" x2="290" y2="50"/><line x1="294" y1="58" x2="300" y2="50"/><line x1="304" y1="58" x2="310" y2="50"/><line x1="314" y1="58" x2="320" y2="50"/>
+          </g>
+          <!-- 死点线 -->
+          <line x1="24" y1="78" x2="336" y2="78" class="dash"/>
+          <text x="358" y="72" text-anchor="end">死点线</text>
+          <!-- 未锁止位置 -->
+          <polyline points="60,78 180,62 300,78" class="ghost"/>
+          <circle cx="180" cy="62" r="5" fill="var(--card)" stroke="var(--ink-3)" stroke-width="2"/>
+          <path d="M196 62 C 214 70, 214 92, 198 102" class="motion" marker-end="url(#al)"/>
+          <text x="216" y="60" class="lk">越过死点</text>
+          <!-- 撑杆 -->
+          <polyline points="60,78 180,108 300,78" class="bar" stroke-linejoin="round"/>
+          <circle cx="60" cy="78" r="6" class="hinge"/>
+          <circle cx="300" cy="78" r="6" class="hinge"/>
+          <circle cx="180" cy="108" r="7" class="hinge"/>
+          <!-- 限位挡块 -->
+          <rect x="160" y="120" width="40" height="13" rx="2" class="lock-fill"/>
+          <g class="hatch"><line x1="164" y1="141" x2="170" y2="133"/><line x1="174" y1="141" x2="180" y2="133"/><line x1="184" y1="141" x2="190" y2="133"/><line x1="194" y1="141" x2="200" y2="133"/></g>
+          <line x1="206" y1="127" x2="236" y2="140" class="thin"/>
+          <text x="238" y="146" class="lk">限位挡块</text>
+          <!-- 过死点量 δ -->
+          <line x1="172" y1="108" x2="128" y2="108" class="thin" stroke-dasharray="3 3"/>
+          <line x1="136" y1="80" x2="136" y2="106" class="thin" marker-start="url(#am)" marker-end="url(#am)"/>
+          <text x="122" y="98" class="sym" style="fill:var(--ink-2)">δ</text>
+          <!-- 轴向载荷 -->
+          <line x1="12" y1="98" x2="40" y2="88" class="force" marker-end="url(#af)"/>
+          <line x1="348" y1="98" x2="320" y2="88" class="force" marker-end="url(#af)"/>
+          <text x="14" y="118" class="sym">F</text>
+          <text x="338" y="118" class="sym">F</text>
+          <text x="180" y="170" text-anchor="middle">F 越大，铰点越压紧挡块</text>
+        </svg>
+      </div>
+      <dl>
+        <dt>原理</dt><dd>铰点越过死点 <b>δ</b> 后，载荷产生的力矩指向挡块，<b>越压越稳</b>。</dd>
+        <dt>解锁</dt><dd>反向推动铰点越回死点线。</dd>
+      </dl>
+    </article>
+
+    <!-- (b) 弹珠插销 -->
+    <article class="card">
+      <div class="card-head"><span class="tag">(b)</span><h2>弹珠插销</h2><div class="chips"><span class="chip">移动副</span></div></div>
+      <div class="fig">
+        <svg viewBox="0 0 360 200" role="img" aria-label="内管套在外管中，V形弹片顶出的销钉穿过定位孔锁住相对滑动">
+          <!-- 外管（剖面），顶壁开两个定位孔 -->
+          <rect x="24" y="70" width="118" height="8" class="wall"/>
+          <rect x="158" y="70" width="34" height="8" class="wall"/>
+          <rect x="208" y="70" width="44" height="8" class="wall"/>
+          <rect x="24" y="134" width="228" height="8" class="wall"/>
+          <!-- 内管 -->
+          <rect x="104" y="82" width="88" height="7" class="wall-2"/>
+          <rect x="208" y="82" width="132" height="7" class="wall-2"/>
+          <rect x="104" y="123" width="236" height="7" class="wall-2"/>
+          <rect x="333" y="82" width="7" height="48" class="wall-2"/>
+          <!-- V 形弹片 + 销钉 -->
+          <path d="M200 92 L150 118 Q144 121 151 121 L244 121" class="lock-line"/>
+          <rect x="192" y="54" width="16" height="40" rx="8" class="lock-fill"/>
+          <!-- 按压 -->
+          <line x1="200" y1="18" x2="200" y2="48" class="force" marker-end="url(#af)"/>
+          <text x="210" y="30" class="sym" style="font-family:var(--f-body);font-size:11.5px">按压解锁</text>
+          <!-- 标注 -->
+          <text x="28" y="62">外管</text>
+          <text x="270" y="110">内管</text>
+          <line x1="150" y1="68" x2="132" y2="44" class="thin"/>
+          <text x="84" y="40">备用档位孔</text>
+          <line x1="168" y1="118" x2="140" y2="164" class="thin"/>
+          <text x="80" y="176" class="lk">V 形弹片</text>
+          <!-- 伸缩方向 -->
+          <line x1="262" y1="166" x2="334" y2="166" class="muted-arrow" marker-start="url(#am)" marker-end="url(#am)"/>
+          <text x="298" y="186" text-anchor="middle">伸缩调节</text>
+        </svg>
+      </div>
+      <dl>
+        <dt>原理</dt><dd>销钉穿过内外管对齐的孔，<b>形状配合</b>阻止轴向滑动；多孔即多档长度。</dd>
+        <dt>解锁</dt><dd>按下销钉压缩弹片，滑到下一孔自动弹出。</dd>
+      </dl>
+    </article>
+
+    <!-- (c) 凸轮夹绳器 -->
+    <article class="card">
+      <div class="card-head"><span class="tag">(c)</span><h2>凸轮夹绳器</h2><div class="chips"><span class="chip">柔性索</span><span class="chip self">载荷自增强</span></div></div>
+      <div class="fig">
+        <svg viewBox="0 0 360 200" role="img" aria-label="两个偏心凸轮夹住绳索，绳索受拉时凸轮内转越夹越紧">
+          <rect x="112" y="28" width="136" height="146" rx="16" class="plate"/>
+          <!-- 凸轮：偏心圆 + 齿面 -->
+          <circle cx="178" cy="64" r="31" class="lock-soft"/>
+          <circle cx="178" cy="64" r="27" fill="none" stroke="var(--lock)" stroke-width="3" stroke-dasharray="2 4" opacity=".55"/>
+          <circle cx="188" cy="58" r="4.5" class="lock-fill"/>
+          <circle cx="178" cy="136" r="31" class="lock-soft"/>
+          <circle cx="178" cy="136" r="27" fill="none" stroke="var(--lock)" stroke-width="3" stroke-dasharray="2 4" opacity=".55"/>
+          <circle cx="188" cy="142" r="4.5" class="lock-fill"/>
+          <!-- 绳索 -->
+          <line x1="16" y1="100" x2="344" y2="100" class="cable" style="stroke-width:6"/>
+          <!-- 凸轮转向 -->
+          <path d="M134 44 A 44 44 0 0 0 138 86" class="motion" marker-end="url(#al)"/>
+          <path d="M134 156 A 44 44 0 0 1 138 114" class="motion" marker-end="url(#al)"/>
+          <text x="180" y="16" text-anchor="middle" class="lk">偏心凸轮（齿面）</text>
+          <!-- 载荷 / 自由端 -->
+          <line x1="96" y1="84" x2="22" y2="84" class="force" marker-end="url(#af)"/>
+          <text x="22" y="76" class="sym">T</text>
+          <text x="40" y="76">载荷侧</text>
+          <line x1="262" y1="118" x2="336" y2="118" class="muted-arrow" marker-end="url(#am)"/>
+          <text x="300" y="138" text-anchor="middle">自由端抽紧</text>
+          <text x="300" y="86" text-anchor="middle">绳索</text>
+        </svg>
+      </div>
+      <dl>
+        <dt>原理</dt><dd>绳索向载荷侧滑动时摩擦带动凸轮内转，偏心半径增大，<b>T 越大夹得越紧</b>。</dd>
+        <dt>解锁</dt><dd>向自由端抽绳并上提，脱出凸轮齿面。</dd>
+      </dl>
+    </article>
+
+    <!-- (d) 花篮螺丝 -->
+    <article class="card">
+      <div class="card-head"><span class="tag">(d)</span><h2>花篮螺丝</h2><div class="chips"><span class="chip">柔性索</span><span class="chip">可标定预紧</span></div></div>
+      <div class="fig">
+        <svg viewBox="0 0 360 200" role="img" aria-label="花篮本体两端为左右旋螺纹，旋转本体两端拉索同步收紧">
+          <line x1="12" y1="100" x2="70" y2="100" class="cable"/>
+          <line x1="290" y1="100" x2="348" y2="100" class="cable"/>
+          <!-- 螺杆 -->
+          <rect x="86" y="95" width="80" height="10" rx="2" class="wall"/>
+          <rect x="194" y="95" width="80" height="10" rx="2" class="wall"/>
+          <circle cx="78" cy="100" r="9" class="hinge"/>
+          <circle cx="282" cy="100" r="9" class="hinge"/>
+          <!-- 花篮本体 -->
+          <rect x="128" y="80" width="104" height="40" rx="20" class="lock-soft"/>
+          <rect x="150" y="91" width="60" height="18" rx="9" fill="var(--card)" stroke="var(--lock)" stroke-width="2"/>
+          <rect x="150" y="95" width="16" height="10" class="wall"/>
+          <rect x="194" y="95" width="16" height="10" class="wall"/>
+          <!-- 左旋 / 右旋螺纹 -->
+          <g class="thread">
+            <line x1="94" y1="105" x2="98" y2="95"/><line x1="101" y1="105" x2="105" y2="95"/><line x1="108" y1="105" x2="112" y2="95"/><line x1="115" y1="105" x2="119" y2="95"/><line x1="122" y1="105" x2="126" y2="95"/>
+            <line x1="234" y1="95" x2="238" y2="105"/><line x1="241" y1="95" x2="245" y2="105"/><line x1="248" y1="95" x2="252" y2="105"/><line x1="255" y1="95" x2="259" y2="105"/><line x1="262" y1="95" x2="266" y2="105"/>
+          </g>
+          <text x="108" y="84" text-anchor="middle">左旋 LH</text>
+          <text x="252" y="84" text-anchor="middle">右旋 RH</text>
+          <!-- 旋转本体 -->
+          <path d="M146 66 A 46 14 0 0 1 214 66" class="motion" marker-end="url(#al)"/>
+          <text x="180" y="44" text-anchor="middle" class="lk">旋转本体</text>
+          <!-- 两端收紧 -->
+          <line x1="40" y1="140" x2="96" y2="140" class="force" marker-end="url(#af)"/>
+          <line x1="320" y1="140" x2="264" y2="140" class="force" marker-end="url(#af)"/>
+          <text x="180" y="144" text-anchor="middle">两端同步收紧</text>
+          <text x="180" y="176" text-anchor="middle" style="fill:var(--ink-3)">每转一圈，索长缩短 2 × 螺距</text>
+        </svg>
+      </div>
+      <dl>
+        <dt>原理</dt><dd>正反螺纹把转动变为两端轴向收紧；螺纹升角小于摩擦角，<b>受拉不回转</b>。</dd>
+        <dt>解锁</dt><dd>反向旋转本体释放预紧。</dd>
+      </dl>
+    </article>
+
+    <!-- (e) 交叉支撑节点锁扣 -->
+    <article class="card">
+      <div class="card-head"><span class="tag">(e)</span><h2>交叉支撑节点锁扣</h2><div class="chips"><span class="chip">整体构架</span></div></div>
+      <div class="fig">
+        <svg viewBox="0 0 360 200" role="img" aria-label="剪叉支撑中心节点用锁扣固定相对转角，滑套无法滑动，整榀构架被锁定">
+          <!-- 立柱 -->
+          <line x1="52" y1="28" x2="52" y2="180" class="bar"/>
+          <line x1="300" y1="28" x2="300" y2="180" class="bar"/>
+          <!-- 剪叉杆 -->
+          <line x1="52" y1="44" x2="300" y2="166" class="bar" style="stroke-width:6"/>
+          <line x1="52" y1="166" x2="300" y2="44" class="bar" style="stroke-width:6"/>
+          <!-- 被锁住的转角 θ -->
+          <path d="M219.3 82.6 A 44 44 0 0 1 219.3 127.4" fill="none" stroke="var(--lock)" stroke-width="2" stroke-dasharray="4 3"/>
+          <text x="230" y="110" class="lk">θ 固定</text>
+          <!-- 节点锁扣 -->
+          <rect x="159" y="88" width="34" height="34" rx="7" transform="rotate(45 176 105)" class="lock-soft"/>
+          <circle cx="176" cy="105" r="6.5" class="lock-fill"/>
+          <line x1="184" y1="92" x2="212" y2="30" class="thin"/>
+          <text x="214" y="28" class="lk">节点锁扣</text>
+          <!-- 端部铰与滑套 -->
+          <circle cx="52" cy="44" r="6" class="hinge"/>
+          <circle cx="52" cy="166" r="6" class="hinge"/>
+          <circle cx="300" cy="166" r="6" class="hinge"/>
+          <rect x="291" y="35" width="18" height="18" rx="3" class="hinge"/>
+          <line x1="330" y1="28" x2="330" y2="76" class="muted-arrow" marker-start="url(#am)" marker-end="url(#am)"/>
+          <path d="M322 46 L338 62 M338 46 L322 62" stroke="var(--lock)" stroke-width="2.5" stroke-linecap="round"/>
+          <text x="318" y="94" text-anchor="middle">滑套</text>
+          <text x="176" y="196" text-anchor="middle" style="fill:var(--ink-3)">锁住一个节点 → 整榀剪叉无法折叠</text>
+        </svg>
+      </div>
+      <dl>
+        <dt>原理</dt><dd>锁扣固定剪叉杆的相对转角 θ，端部滑套随之不能移动，<b>一点锁定整榀</b>。</dd>
+        <dt>解锁</dt><dd>拔出节点锁销后整体折叠。</dd>
+      </dl>
+    </article>
+
+    <!-- (f) 刚性杆件 + 斜拉索 -->
+    <article class="card">
+      <div class="card-head"><span class="tag">(f)</span><h2>刚性杆件 + 斜拉索</h2><div class="chips"><span class="chip">刚柔组合</span></div></div>
+      <div class="fig">
+        <svg viewBox="0 0 360 200" role="img" aria-label="四杆铰接矩形可剪切变形，加斜拉索三角化后成为结构">
+          <!-- 无拉索时的剪切变形 -->
+          <polygon points="104,40 324,40 290,170 70,170" class="ghost"/>
+          <line x1="190" y1="22" x2="236" y2="22" class="muted-arrow" marker-end="url(#am)"/>
+          <text x="184" y="26" text-anchor="end">无拉索时剪切变形</text>
+          <!-- 四杆框 -->
+          <polygon points="70,40 290,40 290,170 70,170" class="bar" stroke-linejoin="round"/>
+          <!-- 斜拉索 + 张紧器 -->
+          <line x1="70" y1="170" x2="290" y2="40" class="cable"/>
+          <rect x="164" y="98" width="32" height="13" rx="4" transform="rotate(-30.6 180 104.5)" class="lock-soft"/>
+          <text x="206" y="130" class="lk">斜拉索（受拉）</text>
+          <circle cx="70" cy="40" r="6" class="hinge"/>
+          <circle cx="290" cy="40" r="6" class="hinge"/>
+          <circle cx="70" cy="170" r="6" class="lock-fill"/>
+          <circle cx="290" cy="40" r="3" class="lock-fill"/>
+          <circle cx="290" cy="170" r="6" class="hinge"/>
+          <!-- 自由度 -->
+          <text x="112" y="72" style="font-family:var(--f-mono);font-size:12px">DOF 1 → <tspan style="fill:var(--lock)">0</tspan></text>
+          <text x="180" y="192" text-anchor="middle" style="fill:var(--ink-3)">四边形 → 两个三角形</text>
+        </svg>
+      </div>
+      <dl>
+        <dt>原理</dt><dd>铰接四杆本是可动机构，斜拉索把它<b>三角化</b>，机构变为几何不变结构。</dd>
+        <dt>解锁</dt><dd>放松拉索即可折叠。</dd>
+      </dl>
+    </article>
+
+  </section>
+
+  <p class="note">注：图中符号仅表达约束原理，未按实际比例绘制；深蓝色为锁止功能件，橙色为载荷或操作力。</p>
+</main>

@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>四元数可视化 · 转轴与 [x,y,z]</title>
+<style>
+  :root{
+    --bg:#070a0f; --panel:#0d141c; --line:#1c2836; --text:#dfe9f3; --muted:#7d90a5;
+    --amber:#ffc84a; --cyan:#4fc3ff; --pink:#ff5fa8; --teal:#2ee6c5;
+    --red:#ff6b6b; --green:#7ee787; --blue:#5aa2ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; overflow:hidden; color:var(--text);
+    background:radial-gradient(1200px 820px at 68% -12%, #14202c 0%, var(--bg) 62%);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  .app{display:flex;flex-direction:column;height:100vh}
+  header{
+    display:flex;align-items:center;gap:16px;padding:12px 20px;flex:none;
+    border-bottom:1px solid var(--line);background:rgba(9,14,20,.6);backdrop-filter:blur(6px);
+  }
+  h1{margin:0;font-size:14px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+  h1 span{color:var(--muted);font-weight:400}
+  h1 code{font-family:var(--mono);color:#9fd4ff}
+  .hint-top{margin-left:auto;font-size:11.5px;color:#56697d;letter-spacing:.02em;text-align:right}
+  .hint-top kbd{
+    font-family:var(--mono);font-size:10.5px;background:#101b25;border:1px solid #24364a;
+    border-radius:4px;padding:1px 5px;color:#9db0c3;
+  }
+  main{flex:1;display:flex;min-height:0}
+  .stage{position:relative;flex:1;min-width:0;min-height:0}
+  .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+  .stage.dragging canvas{cursor:grabbing}
+  .stage.picking canvas{cursor:crosshair}
+  .overlay{
+    position:absolute;left:18px;bottom:14px;right:18px;pointer-events:none;
+    font-family:var(--mono);font-size:12.5px;line-height:1.75;color:#9fb6ca;
+  }
+  .overlay .big{font-size:13.5px;color:#dfe9f3}
+  .overlay .k{color:#6d8298}
+  .overlay .w{color:var(--amber)}
+  .overlay .v{color:var(--cyan)}
+  .hint{position:absolute;left:18px;top:14px;font-size:11.5px;color:#56697d;pointer-events:none;letter-spacing:.02em}
+  .fatal{
+    position:absolute;inset:0;display:none;place-content:center;text-align:center;padding:40px;
+    font-size:13px;color:#ffb4b4;line-height:2;
+  }
+  .side{
+    width:372px;flex:none;padding:18px 20px 40px;overflow-y:auto;
+    border-left:1px solid var(--line);
+    background:linear-gradient(180deg,#0d141c,#090e15);
+    overscroll-behavior:contain;
+  }
+  .side::-webkit-scrollbar{width:8px}
+  .side::-webkit-scrollbar-thumb{background:#1b2836;border-radius:4px}
+  .block{margin-bottom:22px}
+  .block h2{
+    margin:0 0 10px;font-size:10.5px;font-weight:600;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--muted);
+  }
+  .ctl{display:grid;grid-template-columns:44px 1fr 62px;align-items:center;gap:10px;margin-bottom:9px}
+  .ctl label{font-size:12px;color:#a9bccd}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:3px;border-radius:2px;
+    background:#22303f;outline:none;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:#d5e9ff;border:2px solid #0a1118;box-shadow:0 0 0 1px #46698c;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:13px;height:13px;border-radius:50%;background:#d5e9ff;border:2px solid #0a1118;
+  }
+  .val{font-family:var(--mono);font-size:12px;text-align:right;color:#cfe0f0;font-variant-numeric:tabular-nums}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+  .act{
+    flex:1 1 64px;background:#101b25;color:#cfdde9;border:1px solid var(--line);
+    padding:7px 8px;border-radius:8px;cursor:pointer;font:inherit;font-size:12.5px;transition:.15s;
+    white-space:nowrap;
+  }
+  .act:hover{background:#15222f;border-color:#2c4155}
+  .act.on{background:#0f3a38;border-color:rgba(46,230,197,.5);color:#b6fff3}
+  .readout{width:100%;border-collapse:collapse;font-size:12.5px}
+  .readout td{padding:5px 0;border-bottom:1px solid #131e29}
+  .readout td:first-child{width:52px;color:#a9bccd}
+  .readout td:last-child{text-align:right;color:#5f7488;font-size:11.5px}
+  .readout .n{font-family:var(--mono);font-variant-numeric:tabular-nums;color:#e6f1fb;text-align:left}
+  .readout .n.w{color:var(--amber)}
+  .readout .n.v{color:var(--cyan)}
+  .bar{height:4px;border-radius:2px;background:#1a2532;overflow:hidden;margin-top:8px}
+  .bar > i{display:block;height:100%;width:0;background:var(--cyan);transition:width .06s linear}
+  .note{font-size:12.5px;line-height:1.72;color:#9db0c3;border-left:2px solid #22384b;padding-left:12px;margin:10px 0 0}
+  .note b{color:#e6f1fb;font-weight:600}
+  .note code{font-family:var(--mono);font-size:11.5px;color:#8fd8ff;background:#0b1822;padding:1px 5px;border-radius:4px}
+  #circle{display:block;width:100%;height:286px;touch-action:none}
+  .legend{display:flex;gap:14px;font-size:11.5px;color:var(--muted);margin-bottom:8px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:1px}
+  .chk{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#b9c9d8;cursor:pointer;margin-bottom:6px}
+  .chk input{accent-color:#2ee6c5;width:14px;height:14px}
+  details.more{border-top:1px solid #16212c;padding:10px 0 0}
+  details.more summary{cursor:pointer;font-size:12.5px;color:#b9c9d8;outline:none}
+  details.more summary::marker{color:#3f5a72}
+  details.more p{font-size:12.5px;line-height:1.75;color:#93a7ba;margin:8px 0 0}
+  details.more code{font-family:var(--mono);font-size:11.5px;color:#8fd8ff;background:#0b1822;padding:1px 5px;border-radius:4px}
+  pre{
+    font-family:var(--mono);font-size:11.5px;color:#bfe6ff;background:#0a121a;
+    border:1px solid #1a2836;border-radius:8px;padding:9px 10px;margin:8px 0 0;overflow-x:auto;
+  }
+  @media (max-width:920px){
+    main{flex-direction:column}
+    .side{width:auto;height:48%;border-left:none;border-top:1px solid var(--line);padding:16px 18px 30px}
+    .stage{min-height:52%}
+    .overlay{font-size:11px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>四元数 · 转轴与 <code>[x,y,z]</code> 的关系</h1>
+    <div class="hint-top">
+      拖动空白处转视角 · 滚轮缩放 · 双击复位 · <kbd>Shift</kbd>+拖动球面改转轴
+    </div>
+  </header>
+
+  <main>
+    <div class="stage" id="stage">
+      <canvas id="scene"></canvas>
+      <div class="hint" id="hint3d">正在加载 Three.js…</div>
+      <div class="overlay" id="overlay"></div>
+      <div class="fatal" id="fatal"></div>
+    </div>
+
+    <aside class="side">
+      <div class="block">
+        <h2>旋转角 θ</h2>
+        <div class="ctl">
+          <label for="theta">θ</label>
+          <input id="theta" type="range" min="0" max="720" step="0.5" value="60">
+          <div class="val" id="thetaOut">60.0°</div>
+        </div>
+        <div class="row">
+          <button class="act" id="play">▶ 播放 0→720°</button>
+          <button class="act" id="shortest">规范到短弧</button>
+        </div>
+        <p class="note">θ 超过 <b>360°</b> 后姿态已经重复，但 <code>q</code> 还在继续走——这就是双覆盖：θ 与 θ+360° 给出 <b>−q</b>，同一个姿态的另一半。</p>
+      </div>
+
+      <div class="block">
+        <h2>转轴方向 n（有向轴）</h2>
+        <div class="ctl">
+          <label for="az">方位</label>
+          <input id="az" type="range" min="0" max="360" step="1" value="45">
+          <div class="val" id="azOut">45°</div>
+        </div>
+        <div class="ctl">
+          <label for="el">仰角</label>
+          <input id="el" type="range" min="-89" max="89" step="1" value="25">
+          <div class="val" id="elOut">25°</div>
+        </div>
+        <div class="row">
+          <button class="act" data-axis="x">X 轴</button>
+          <button class="act" data-axis="y">Y 轴</button>
+          <button class="act" data-axis="z">Z 轴</button>
+          <button class="act" data-axis="diag">(1,1,1)</button>
+          <button class="act" data-axis="rand">随机</button>
+        </div>
+        <label class="chk" style="margin-top:11px">
+          <input type="checkbox" id="pickMode"> 直接拖动球面指定转轴
+        </label>
+      </div>
+
+      <div class="block">
+        <h2>实时分解</h2>
+        <table class="readout">
+          <tr><td class="n w">w</td><td class="n" id="rw">–</td><td>cos(θ/2)</td></tr>
+          <tr><td class="n v">x</td><td class="n" id="rx">–</td><td>sin(θ/2)·nx</td></tr>
+          <tr><td class="n v">y</td><td class="n" id="ry">–</td><td>sin(θ/2)·ny</td></tr>
+          <tr><td class="n v">z</td><td class="n" id="rz">–</td><td>sin(θ/2)·nz</td></tr>
+          <tr><td class="n v">‖v‖</td><td class="n" id="rs">–</td><td>sin(θ/2)</td></tr>
+          <tr><td>n</td><td class="n" id="rn">–</td><td>v / ‖v‖</td></tr>
+        </table>
+        <div class="bar"><i id="vbar"></i></div>
+        <p class="note">轴信息全在 <b>方向</b> 里，角度信息全在 <b>长度</b> 里：长度 <code>sin(θ/2)</code> 从 0 长到 1（θ=180°），再回到 0（θ=360°）。</p>
+      </div>
+
+      <div class="block">
+        <h2>单位圆：四元数是圆上一点</h2>
+        <div class="legend">
+          <span><i style="background:#ffc84a"></i>w = cos(θ/2)</span>
+          <span><i style="background:#4fc3ff"></i>sin(θ/2)</span>
+          <span><i style="background:#5a6b7d"></i>−q</span>
+        </div>
+        <canvas id="circle"></canvas>
+        <p class="note">横轴是标量方向「1」，纵轴是转轴方向 n。和 <code>z = cos φ + i·sin φ</code> 是同一个构造，只是 <code>φ = θ/2</code>。θ 走 720° 时这个点正好绕圆一圈。</p>
+      </div>
+
+      <div class="block">
+        <h2>双覆盖</h2>
+        <label class="chk"><input type="checkbox" id="showNeg"> 显示 −q</label>
+        <p class="note" id="negNote">−q 与 q 表示完全相同的姿态：轴反向、角加 360°，落在同一个旋转矩阵上。</p>
+      </div>
+
+      <div class="block">
+        <details class="more">
+          <summary>为什么 [x,y,z] 不是单位轴？</summary>
+          <p>四元数不是「轴 + 角度」的容器，它是 <b>4 维单位球面 S³ 上的一个点</b>。轴角只是它的球面坐标：</p>
+          <pre>w       = cos(θ/2)
+[x,y,z] = sin(θ/2) · n</pre>
+          <p>夹乘 <code>q⊗v⊗q*</code> 要得到纯旋转，模长必须为 1；一旦 <code>w</code> 取了 <code>cos(θ/2)</code>，<code>[x,y,z]</code> 的长度就被 <code>sin(θ/2)</code> 锁死了。想要单位轴就归一化：<code>n = v/‖v‖</code>。</p>
+        </details>
+        <details class="more">
+          <summary>为什么角度要除以 2？</summary>
+          <p>2D 里乘一个单位复数 <code>z·v</code> 一次就转 φ；3D 里必须夹乘 <code>q⊗v⊗q*</code>，<code>q</code> 出现两次、效果翻倍，所以 <code>q</code> 里存的是 <code>θ/2</code>。</p>
+        </details>
+        <details class="more">
+          <summary>控制律里的误差为什么是 2·v？</summary>
+          <p>小角度时 <code>sin(θ/2) ≈ θ/2</code>，所以 <code>v ≈ (θ/2)·n</code> 只是<b>半个</b>旋转矢量，乘 2 才补成 <code>θ·n</code>。这正是 <code>e = 2·sgn(w)·v</code> 的来历。</p>
+        </details>
+      </div>
+
+      <p class="note" style="border-color:#2a2136">
+        需要用本地服务打开（ES module 不允许 <code>file://</code>）：<br>
+        <code>cd docs/demos &amp;&amp; python3 -m http.server 8080</code>
+      </p>
+    </aside>
+  </main>
+</div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const D2R = Math.PI / 180, R2D = 180 / Math.PI, TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+const S = { theta: 60, az: 45, el: 25, showNeg: false, pickMode: false };
+
+function axisVec() {
+  const az = S.az * D2R, el = S.el * D2R, ce = Math.cos(el);
+  return [ce * Math.cos(az), Math.sin(el), ce * Math.sin(az)];
+}
+function decompose() {
+  const half = S.theta * D2R / 2;
+  const w = Math.cos(half), s = Math.sin(half);
+  const n = axisVec();
+  return { w, s, n };
+}
+
+/* ============================================================
+   2D 单位圆（不依赖 Three.js，先画出来）
+   ============================================================ */
+const circleCanvas = $('circle');
+function drawCircle() {
+  const { w, s } = decompose();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const CW = circleCanvas.clientWidth || 320;
+  const CH = circleCanvas.clientHeight || 286;
+  if (circleCanvas.width !== Math.round(CW * dpr)) {
+    circleCanvas.width = Math.round(CW * dpr);
+    circleCanvas.height = Math.round(CH * dpr);
+  }
+  const g = circleCanvas.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, CW, CH);
+
+  const cx = CW / 2, cy = CH / 2 + 6;
+  const R = Math.min(CW, CH) * 0.35;
+  const half = S.theta * D2R / 2;
+
+  // 网格
+  g.strokeStyle = '#16222e'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(cx - R * 1.25, cy); g.lineTo(cx + R * 1.25, cy);
+  g.moveTo(cx, cy - R * 1.25); g.lineTo(cx, cy + R * 1.25); g.stroke();
+
+  // 单位圆
+  g.beginPath(); g.arc(cx, cy, R, 0, TAU);
+  g.setLineDash([3, 4]); g.strokeStyle = '#2b4157'; g.stroke(); g.setLineDash([]);
+
+  // θ/2 的弧
+  if (half > 1e-4) {
+    g.beginPath(); g.arc(cx, cy, R * 0.36, 0, -half, true);
+    g.strokeStyle = 'rgba(46,230,197,.75)'; g.lineWidth = 1.6; g.stroke();
+    const mid = -half / 2;
+    g.fillStyle = '#2ee6c5'; g.font = '11px ui-monospace, Menlo, monospace';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('θ/2', cx + Math.cos(mid) * R * 0.52, cy + Math.sin(mid) * R * 0.52);
+  }
+
+  // 投影虚线
+  const px = cx + R * Math.cos(half), py = cy - R * Math.sin(half);
+  g.setLineDash([2, 3]); g.strokeStyle = '#3a5570'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(px, py); g.lineTo(px, cy); g.moveTo(px, py); g.lineTo(cx, py); g.stroke();
+  g.setLineDash([]);
+
+  // −q
+  if (S.showNeg) {
+    const nx = cx - R * Math.cos(half), ny = cy + R * Math.sin(half);
+    g.beginPath(); g.arc(nx, ny, 4.5, 0, TAU);
+    g.fillStyle = '#5a6b7d'; g.fill();
+    g.fillStyle = '#6d8298'; g.font = '11px ui-monospace, Menlo, monospace';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('−q', nx, ny - 13);
+  }
+
+  // q 点
+  g.beginPath(); g.arc(px, py, 6, 0, TAU);
+  g.fillStyle = '#4fc3ff'; g.fill();
+  g.strokeStyle = '#0a1118'; g.lineWidth = 2; g.stroke();
+
+  // 读数
+  g.font = '11px ui-monospace, Menlo, monospace';
+  g.fillStyle = '#ffc84a'; g.textAlign = 'right'; g.textBaseline = 'middle';
+  g.fillText('w ' + w.toFixed(3), cx - 10, py);
+  g.fillStyle = '#4fc3ff'; g.textAlign = 'center';
+  g.fillText('sin ' + s.toFixed(3), px, cy + (s >= 0 ? 18 : -18));
+
+  // 轴标注
+  g.font = '10.5px ui-monospace, Menlo, monospace';
+  g.fillStyle = '#6d8298'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText('+1', cx + R + 8, cy);
+  g.textAlign = 'right'; g.fillText('−1', cx - R - 8, cy);
+  g.textAlign = 'center'; g.fillText('沿 n →', cx, cy - R - 12);
+  g.textAlign = 'left'; g.fillText('+1', cx + 6, cy - R - 4);
+}
+
+/* ============================================================
+   加载 Three.js（多 CDN 回退）
+   ============================================================ */
+let THREE = null;
+const CDNS = [
+  'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
+  'https://unpkg.com/three@0.160.0/build/three.module.js',
+  'https://esm.sh/three@0.160.0'
+];
+for (const url of CDNS) {
+  try { THREE = await import(url); break; } catch (err) { console.warn('[three] 加载失败:', url); }
+}
+if (!THREE) {
+  $('hint3d').textContent = '';
+  const f = $('fatal');
+  f.style.display = 'grid';
+  f.innerHTML = 'Three.js 加载失败（三个 CDN 都没通）。<br>检查网络，或把 <code>three.module.js</code> 放到本地后改 CDNS。<br><span style="color:#7d90a5">右侧的 2D 单位圆仍然可用。</span>';
+}
+
+/* ============================================================
+   3D 场景
+   ============================================================ */
+const stage = $('stage');
+const canvas = $('scene');
+const UPV = { x: 0, y: 1, z: 0 };
+let renderer = null, scene = null, camera = null, body = null, axisG = null, vG = null;
+let vShaft = null, vHead = null, vTip = null, arcLine = null, circleLine = null, pickMesh = null;
+let arcGeo = null, arcPos = null, circlePos = null, circleGeo = null, projLine = null, projPos = null;
+let dirty = true;
+
+const cam = { yaw: 0.86, pitch: 0.42, dist: 3.55 };
+
+function makeLabel(text, color, px = 40) {
+  const pad = 10;
+  const cv = document.createElement('canvas');
+  let ctx = cv.getContext('2d');
+  const font = `600 ${px}px ui-monospace, Menlo, monospace`;
+  ctx.font = font;
+  cv.width = Math.ceil(ctx.measureText(text).width) + pad * 2;
+  cv.height = Math.round(px * 1.5);
+  ctx = cv.getContext('2d');
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cv.width / 2, cv.height / 2);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+  const h = 0.14;
+  sp.scale.set((cv.width / cv.height) * h, h, 1);
+  sp.renderOrder = 10;
+  return sp;
+}
+
+function makeArrow(dir, color, len, radius, emissive = 0.45) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color, emissive: new THREE.Color(color).multiplyScalar(emissive),
+    metalness: 0.15, roughness: 0.42
+  });
+  const shaftLen = len * 0.8;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, shaftLen, 12), mat);
+  shaft.position.y = shaftLen / 2;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(radius * 2.5, len * 0.2, 16), mat);
+  head.position.y = shaftLen + len * 0.1;
+  g.add(shaft, head);
+  g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...dir).normalize());
+  return g;
+}
+
+function init3D() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(dpr);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, 1, 0.05, 100);
+
+  scene.add(new THREE.HemisphereLight(0x9fc4ff, 0x16202c, 1.15));
+  const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(4, 6, 5); scene.add(key);
+  const fill = new THREE.DirectionalLight(0x6fa8ff, 0.75); fill.position.set(-5, -2, -4); scene.add(fill);
+
+  // --- 世界坐标轴 ---
+  const AXDEF = [
+    { d: [1, 0, 0], c: 0xff6b6b, l: 'X' },
+    { d: [0, 1, 0], c: 0x7ee787, l: 'Y' },
+    { d: [0, 0, 1], c: 0x5aa2ff, l: 'Z' }
+  ];
+  for (const a of AXDEF) {
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(a.d[0], a.d[1], a.d[2]).multiplyScalar(1.62)
+    ]);
+    scene.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: a.c, transparent: true, opacity: 0.28 })));
+    const lab = makeLabel(a.l, '#' + a.c.toString(16).padStart(6, '0'), 34);
+    lab.position.set(a.d[0] * 1.76, a.d[1] * 1.76, a.d[2] * 1.76);
+    scene.add(lab);
+  }
+
+  // --- 单位球（|v| ≤ 1 的边界）---
+  scene.add(new THREE.Mesh(
+    new THREE.SphereGeometry(1, 32, 20),
+    new THREE.MeshBasicMaterial({ color: 0x4f7fff, wireframe: true, transparent: true, opacity: 0.055 })
+  ));
+
+  // --- 被旋转的物体 ---
+  body = new THREE.Group();
+  const boxGeo = new THREE.BoxGeometry(0.6, 0.6, 0.6);
+  body.add(new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({
+    color: 0x1e3550, metalness: 0.55, roughness: 0.35, transparent: true, opacity: 0.92
+  })));
+  body.add(new THREE.LineSegments(
+    new THREE.EdgesGeometry(boxGeo),
+    new THREE.LineBasicMaterial({ color: 0x7fb2ff, transparent: true, opacity: 0.55 })
+  ));
+  body.add(makeArrow([1, 0, 0], 0xff6b6b, 0.98, 0.017));
+  body.add(makeArrow([0, 1, 0], 0x7ee787, 0.98, 0.017));
+  body.add(makeArrow([0, 0, 1], 0x5aa2ff, 0.98, 0.017));
+  scene.add(body);
+
+  // --- 转轴（有向轴 n）---
+  axisG = new THREE.Group();
+  const amber = 0xffc84a;
+  const shaftMat = new THREE.MeshStandardMaterial({
+    color: amber, emissive: new THREE.Color(amber).multiplyScalar(0.5), metalness: 0.2, roughness: 0.4
+  });
+  const posGeo = new THREE.CylinderGeometry(0.0065, 0.0065, 1.46, 8);
+  posGeo.translate(0, 0.73, 0);
+  axisG.add(new THREE.Mesh(posGeo, shaftMat));
+  const negGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 1.46, 8);
+  negGeo.translate(0, -0.73, 0);
+  axisG.add(new THREE.Mesh(negGeo, new THREE.MeshStandardMaterial({
+    color: amber, transparent: true, opacity: 0.22, metalness: 0.1, roughness: 0.6
+  })));
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.12, 14), shaftMat);
+  head.position.y = 1.46 + 0.06;
+  axisG.add(head);
+  // |n| = 1 的刻度环
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.055, 0.0035, 6, 28),
+    new THREE.MeshStandardMaterial({ color: amber, emissive: new THREE.Color(amber).multiplyScalar(0.35), transparent: true, opacity: 0.75 })
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 1.0;
+  axisG.add(ring);
+  const nLab = makeLabel('n', '#ffc84a', 40);
+  nLab.position.y = 1.62;
+  axisG.add(nLab);
+  scene.add(axisG);
+
+  // --- v = sin(θ/2)·n ---
+  vG = new THREE.Group();
+  const vMat = new THREE.MeshStandardMaterial({
+    color: 0x4fc3ff, emissive: new THREE.Color(0x4fc3ff).multiplyScalar(0.55), metalness: 0.1, roughness: 0.35
+  });
+  const vShaftGeo = new THREE.CylinderGeometry(0.023, 0.023, 1, 14);
+  vShaftGeo.translate(0, 0.5, 0);
+  vShaft = new THREE.Mesh(vShaftGeo, vMat);
+  vG.add(vShaft);
+  vHead = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.13, 16), vMat);
+  vG.add(vHead);
+  vTip = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 12), new THREE.MeshStandardMaterial({
+    color: 0xbdf3ff, emissive: new THREE.Color(0x4fc3ff).multiplyScalar(0.9), roughness: 0.25, metalness: 0.1
+  }));
+  vG.add(vTip);
+  const vLab = makeLabel('v', '#4fc3ff', 36);
+  vLab.name = 'vLab';
+  vG.add(vLab);
+  scene.add(vG);
+
+  // --- 旋转弧（世界 X 轴的轨迹，直观显示 θ）---
+  const ARC_N = 725;
+  arcPos = new Float32Array(ARC_N * 3);
+  arcGeo = new THREE.BufferGeometry();
+  arcGeo.setAttribute('position', new THREE.BufferAttribute(arcPos, 3));
+  arcGeo.setDrawRange(0, 0);
+  arcLine = new THREE.Line(arcGeo, new THREE.LineBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.45 }));
+  arcLine.frustumCulled = false;
+  scene.add(arcLine);
+
+  const CIR_N = 129;
+  circlePos = new Float32Array(CIR_N * 3);
+  circleGeo = new THREE.BufferGeometry();
+  circleGeo.setAttribute('position', new THREE.BufferAttribute(circlePos, 3));
+  circleLine = new THREE.Line(circleGeo, new THREE.LineBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.1 }));
+  circleLine.frustumCulled = false;
+  scene.add(circleLine);
+
+  // --- 三条投影虚线：把 v 的终点投影到世界 X/Y/Z 轴，长度就是 x/y/z ---
+  projPos = new Float32Array(6 * 3);
+  const projCol = new Float32Array(6 * 3);
+  const pcol = [[0.62, 0.30, 0.30], [0.32, 0.62, 0.36], [0.34, 0.50, 0.68]];
+  for (let i = 0; i < 3; i++) {
+    projCol[i * 6 + 0] = pcol[i][0]; projCol[i * 6 + 1] = pcol[i][1]; projCol[i * 6 + 2] = pcol[i][2];
+    projCol[i * 6 + 3] = pcol[i][0]; projCol[i * 6 + 4] = pcol[i][1]; projCol[i * 6 + 5] = pcol[i][2];
+  }
+  const projGeo = new THREE.BufferGeometry();
+  projGeo.setAttribute('position', new THREE.BufferAttribute(projPos, 3));
+  projGeo.setAttribute('color', new THREE.BufferAttribute(projCol, 3));
+  projLine = new THREE.LineSegments(projGeo, new THREE.LineBasicMaterial({
+    vertexColors: true, transparent: true, opacity: 0.75
+  }));
+  projLine.frustumCulled = false;
+  scene.add(projLine);
+
+  // --- 球面拾取网格 ---
+  pickMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 24, 16),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  scene.add(pickMesh);
+
+  $('hint3d').textContent = '拖动空白处转视角 · 滚轮缩放 · 双击复位 · Shift+拖动球面改转轴';
+
+  updateCamera();
+  resize();
+  update();
+}
+
+function updateCamera() {
+  if (!camera) return;
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  camera.position.set(
+    cam.dist * cp * Math.sin(cam.yaw),
+    cam.dist * sp,
+    cam.dist * cp * Math.cos(cam.yaw)
+  );
+  camera.lookAt(0, 0, 0);
+  dirty = true;
+}
+
+function resize() {
+  if (!renderer) return;
+  const r = stage.getBoundingClientRect();
+  const w = Math.max(1, Math.floor(r.width));
+  const h = Math.max(1, Math.floor(r.height));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (renderer.domElement.width !== Math.floor(w * dpr) || renderer.domElement.height !== Math.floor(h * dpr)) {
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    dirty = true;
+  }
+}
+
+const UP = () => new THREE.Vector3(0, 1, 0);
+
+function update3D() {
+  if (!renderer) return;
+  const { w, s, n } = decompose();
+  const nv = new THREE.Vector3(n[0], n[1], n[2]);
+
+  body.quaternion.set(s * n[0], s * n[1], s * n[2], w);
+  axisG.quaternion.setFromUnitVectors(UP(), nv);
+
+  // v 箭头：方向 = n（s<0 时反向），长度 = |s|
+  const len = Math.abs(s);
+  const dir = nv.clone().multiplyScalar(s < 0 ? -1 : 1);
+  if (dir.lengthSq() < 1e-12) dir.set(0, 1, 0);
+  vG.quaternion.setFromUnitVectors(UP(), dir);
+  const shaftLen = Math.max(0.001, len - 0.13);
+  vShaft.scale.y = shaftLen;
+  vShaft.visible = len > 0.012;
+  vHead.position.y = Math.max(0.001, len - 0.065);
+  vHead.visible = len > 0.15;
+  vTip.position.y = len;
+  vTip.visible = len > 0.012;
+  vTip.scale.setScalar(clamp(len * 2.2, 0.45, 1));
+  const vLab = vG.getObjectByName('vLab');
+  vLab.position.y = len + 0.2;
+  vLab.visible = len > 0.001;
+
+  // 投影虚线：v 终点 → 世界 X/Y/Z 轴，长度就是 x / y / z
+  const showProj = len > 0.012;
+  projLine.visible = showProj;
+  if (showProj) {
+    const comp = [s * n[0], s * n[1], s * n[2]];
+    for (let i = 0; i < 3; i++) {
+      projPos[i * 6 + 0] = comp[0]; projPos[i * 6 + 1] = comp[1]; projPos[i * 6 + 2] = comp[2];
+      projPos[i * 6 + 3] = i === 0 ? comp[0] : 0;
+      projPos[i * 6 + 4] = i === 1 ? comp[1] : 0;
+      projPos[i * 6 + 5] = i === 2 ? comp[2] : 0;
+    }
+    projLine.geometry.attributes.position.needsUpdate = true;
+    projLine.geometry.computeBoundingSphere();
+  }
+
+  // 旋转弧：世界 X 轴绕 n 的轨迹
+  const a0 = new THREE.Vector3(1, 0, 0);
+  const c = nv.clone().multiplyScalar(a0.dot(nv));
+  const rv = a0.clone().sub(c);
+  const r = rv.length();
+  const showArc = r > 0.12;
+  arcLine.visible = showArc;
+  circleLine.visible = showArc;
+  if (showArc) {
+    const u = rv.clone().divideScalar(r);
+    const wv = nv.clone().cross(u);
+    const total = S.theta * D2R;
+    const steps = Math.min(724, Math.max(2, Math.ceil(S.theta)));
+    for (let i = 0; i <= steps; i++) {
+      const phi = total * (i / steps);
+      const px = c.x + r * (Math.cos(phi) * u.x + Math.sin(phi) * wv.x);
+      const py = c.y + r * (Math.cos(phi) * u.y + Math.sin(phi) * wv.y);
+      const pz = c.z + r * (Math.cos(phi) * u.z + Math.sin(phi) * wv.z);
+      arcPos[i * 3] = px; arcPos[i * 3 + 1] = py; arcPos[i * 3 + 2] = pz;
+    }
+    arcGeo.setDrawRange(0, steps + 1);
+    arcGeo.attributes.position.needsUpdate = true;
+    arcGeo.computeBoundingSphere();
+
+    for (let i = 0; i < 129; i++) {
+      const phi = TAU * (i / 128);
+      const px = c.x + r * (Math.cos(phi) * u.x + Math.sin(phi) * wv.x);
+      const py = c.y + r * (Math.cos(phi) * u.y + Math.sin(phi) * wv.y);
+      const pz = c.z + r * (Math.cos(phi) * u.z + Math.sin(phi) * wv.z);
+      circlePos[i * 3] = px; circlePos[i * 3 + 1] = py; circlePos[i * 3 + 2] = pz;
+    }
+    circleGeo.attributes.position.needsUpdate = true;
+    circleGeo.computeBoundingSphere();
+  }
+  dirty = true;
+}
+
+/* ============================================================
+   读数
+   ============================================================ */
+function updateReadout() {
+  const { w, s, n } = decompose();
+  const f = (v) => (v >= 0 ? ' ' : '') + v.toFixed(4);
+  $('rw').textContent = f(w);
+  $('rx').textContent = f(s * n[0]);
+  $('ry').textContent = f(s * n[1]);
+  $('rz').textContent = f(s * n[2]);
+  $('rs').textContent = f(s);
+  const nlen = Math.hypot(...n);
+  $('rn').textContent = nlen > 0
+    ? `(${n[0].toFixed(3)}, ${n[1].toFixed(3)}, ${n[2].toFixed(3)})`
+    : '无定义 (θ=0)';
+  $('vbar').style.width = (Math.abs(s) * 100).toFixed(1) + '%';
+
+  // 用 (w, s) 反解出规范角：ang ∈ [0,360)，短弧 = ang>180 ? ang-360 : ang
+  let ang = 2 * Math.atan2(s, w) * R2D;
+  ang = ((ang % 360) + 360) % 360;
+  const shortArc = ang > 180 ? ang - 360 : ang;
+  $('thetaOut').textContent = S.theta.toFixed(1) + '°';
+  $('azOut').textContent = Math.round(S.az) + '°';
+  $('elOut').textContent = Math.round(S.el) + '°';
+
+  const halfDeg = S.theta / 2;
+  const fmt3 = (v) => (v >= 0 ? ' ' : '') + v.toFixed(3);
+  $('overlay').innerHTML =
+    `<div class="big"><span class="k">q</span> = [ <span class="w">${fmt3(w)}</span> , ` +
+    `<span class="v">${fmt3(s * n[0])}</span> , <span class="v">${fmt3(s * n[1])}</span> , <span class="v">${fmt3(s * n[2])}</span> ]` +
+    `&nbsp;&nbsp;<span class="k">θ=${S.theta.toFixed(1)}°</span></div>` +
+    `<div><span class="k">w</span> = cos(θ/2) = cos(${halfDeg.toFixed(1)}°) = <span class="w">${w.toFixed(4)}</span>` +
+    `&nbsp;&nbsp;&nbsp;<span class="k">‖v‖</span> = sin(θ/2) = <span class="v">${Math.abs(s).toFixed(4)}</span>` +
+    (shortArc < -1e-9 ? `&nbsp;&nbsp;&nbsp;<span class="k">短弧等价：</span>θ'=${Math.abs(shortArc).toFixed(1)}°（绕 −n）` : '') +
+    `</div>`;
+}
+
+function update() {
+  update3D();
+  updateReadout();
+  drawCircle();
+}
+
+/* ============================================================
+   交互：滑块 / 按钮
+   ============================================================ */
+function syncSliders() {
+  $('theta').value = String(S.theta);
+  $('az').value = String(S.az);
+  $('el').value = String(S.el);
+}
+$('theta').addEventListener('input', (e) => { S.theta = parseFloat(e.target.value); update(); });
+$('az').addEventListener('input', (e) => { S.az = parseFloat(e.target.value); update(); });
+$('el').addEventListener('input', (e) => { S.el = parseFloat(e.target.value); update(); });
+$('showNeg').addEventListener('change', (e) => { S.showNeg = e.target.checked; drawCircle(); });
+$('pickMode').addEventListener('change', (e) => {
+  S.pickMode = e.target.checked;
+  stage.classList.toggle('picking', S.pickMode);
+});
+
+let playing = false;
+$('play').addEventListener('click', () => {
+  playing = !playing;
+  $('play').classList.toggle('on', playing);
+  $('play').textContent = playing ? '❚❚ 暂停' : '▶ 播放 0→720°';
+});
+
+$('shortest').addEventListener('click', () => {
+  const { w, s } = decompose();
+  let ang = 2 * Math.atan2(s, w) * R2D;
+  ang = ((ang % 360) + 360) % 360;                 // [0,360)
+  if (ang > 180) {                                  // 换成绕反轴的短弧
+    S.theta = 360 - ang;
+    S.az = (S.az + 180) % 360;
+    S.el = -S.el;
+  } else {
+    S.theta = ang;
+  }
+  syncSliders();
+  update();
+});
+$('shortest').title = '把超过 180° 的角换成绕反轴的短弧——控制律看到的就是这个';
+
+for (const btn of document.querySelectorAll('[data-axis]')) {
+  btn.addEventListener('click', () => {
+    const k = btn.dataset.axis;
+    if (k === 'x') { S.az = 0; S.el = 0; }
+    else if (k === 'y') { S.az = 0; S.el = 89; }
+    else if (k === 'z') { S.az = 90; S.el = 0; }
+    else if (k === 'diag') { S.az = 45; S.el = Math.asin(1 / Math.sqrt(3)) * R2D; }
+    else { S.az = Math.random() * 360; S.el = (Math.random() * 2 - 1) * 70; }
+    syncSliders();
+    update();
+  });
+}
+
+/* ============================================================
+   交互：3D 鼠标
+   ============================================================ */
+let mode = null, lastX = 0, lastY = 0;
+const raycaster = THREE ? new THREE.Raycaster() : null;
+const ndc = THREE ? new THREE.Vector2() : null;
+
+function pickSphere(ev) {
+  if (!renderer) return null;
+  const r = canvas.getBoundingClientRect();
+  ndc.x = ((ev.clientX - r.left) / r.width) * 2 - 1;
+  ndc.y = -(((ev.clientY - r.top) / r.height) * 2 - 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObject(pickMesh, false);
+  return hits.length ? hits[0].point.normalize() : null;
+}
+
+function setAxisFromPoint(p) {
+  const el = Math.asin(clamp(p.y, -1, 1)) * R2D;
+  const az = ((Math.atan2(p.z, p.x) * R2D) + 360) % 360;
+  S.el = clamp(el, -89, 89);
+  S.az = az;
+  syncSliders();
+  update();
+}
+
+canvas.addEventListener('pointerdown', (ev) => {
+  if (!renderer) return;
+  canvas.setPointerCapture(ev.pointerId);
+  const hit = (S.pickMode || ev.shiftKey) ? pickSphere(ev) : null;
+  if (hit) {
+    mode = 'axis';
+    setAxisFromPoint(hit);
+  } else {
+    mode = 'orbit';
+    stage.classList.add('dragging');
+  }
+  lastX = ev.clientX; lastY = ev.clientY;
+});
+canvas.addEventListener('pointermove', (ev) => {
+  if (!mode) return;
+  if (mode === 'orbit') {
+    cam.yaw -= (ev.clientX - lastX) * 0.0075;
+    cam.pitch = clamp(cam.pitch + (ev.clientY - lastY) * 0.0075, -1.45, 1.45);
+    lastX = ev.clientX; lastY = ev.clientY;
+    updateCamera();
+  } else {
+    const hit = pickSphere(ev);
+    if (hit) setAxisFromPoint(hit);
+  }
+});
+const endDrag = () => { mode = null; stage.classList.remove('dragging'); };
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+
+canvas.addEventListener('wheel', (ev) => {
+  if (!renderer) return;
+  ev.preventDefault();
+  cam.dist = clamp(cam.dist * (1 + ev.deltaY * 0.0012), 1.8, 9);
+  updateCamera();
+}, { passive: false });
+
+canvas.addEventListener('dblclick', () => {
+  cam.yaw = 0.86; cam.pitch = 0.42; cam.dist = 3.55;
+  updateCamera();
+});
+
+window.addEventListener('resize', () => {
+  resize();
+  drawCircle();
+  dirty = true;
+});
+
+/* ============================================================
+   主循环
+   ============================================================ */
+function loop() {
+  requestAnimationFrame(loop);
+  if (playing) {
+    S.theta += 0.55;
+    if (S.theta > 720) S.theta = 0;
+    syncSliders();
+    update();
+  }
+  if (renderer && dirty) {
+    resize();
+    renderer.render(scene, camera);
+    dirty = false;
+  }
+}
+
+if (THREE) init3D();
+update();
+drawCircle();
+loop();
+</script>
+</body>
+</html>
