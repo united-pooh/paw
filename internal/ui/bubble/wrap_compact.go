@@ -2,6 +2,7 @@ package bubble
 
 import (
 	"bytes"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -21,6 +22,19 @@ const softBreakSpace = rune(0x200B) // ZERO WIDTH SPACE
 // softBreakGlue 标记一次软换行发生在单个宽字符词内部（splitWord 真正拆词，
 // 如中文长句被迫断开）：复制时该位置不应插入任何分隔符，直接拼接。
 const softBreakGlue = rune(0x200C) // ZERO WIDTH NON-JOINER
+
+// stripSoftWrapMarkers 去掉帧里的软换行标记。标记只服务于选区/复制（它们
+// 读取的是 m.transcriptLines，不是帧输出）；paw 按 0 宽计算它们，但部分终端
+// 会把它们画成 1 格。帧的每一行都铺满终端宽度，多出的这 1 格会触发终端自动
+// 折行，让整屏错位：出现重复行、输入框被挤出屏幕，直到下一次全量重绘。
+func stripSoftWrapMarkers(frame string) string {
+	if !strings.ContainsRune(frame, softBreakSpace) && !strings.ContainsRune(frame, softBreakGlue) {
+		return frame
+	}
+	return softWrapMarkerStripper.Replace(frame)
+}
+
+var softWrapMarkerStripper = strings.NewReplacer(string(softBreakSpace), "", string(softBreakGlue), "")
 
 // wrapCompact 是 word wrap 的紧凑版本：优先在空白处断行（保持单词完整），
 // 但当行尾剩余空间不足以容纳下一个词时，若该词为纯文本且以宽字符（中文等）

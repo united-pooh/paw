@@ -159,7 +159,7 @@ func (m appModel) View() string {
 			// 结束后它就停在左下角闪烁，形成"两个光标"。
 			m.cursorAnchor.hide()
 		}
-		return m.renderFullscreenModal()
+		return stripSoftWrapMarkers(m.renderFullscreenModal())
 	}
 
 	layout := m.currentLayout()
@@ -213,7 +213,7 @@ func (m appModel) View() string {
 	}
 	view = paintStyledBackgroundBody(view, layout.frameWidth, layout.frameHeight, m.styles.Frame, m.theme.Colors.TerminalBackground, true)
 	m.updateTerminalCursorAnchor(layout)
-	return view
+	return stripSoftWrapMarkers(view)
 }
 
 func paintStyledBackground(text string, width, height int, style lipgloss.Style, background string) string {
