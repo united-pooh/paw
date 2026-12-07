@@ -2772,9 +2772,8 @@ func TestRenderInputBoxDoesNotDuplicatePrompt(t *testing.T) {
 }
 
 // TestTextareaInputUsesThemeBackground verifies input cells are painted by the active theme.
-func TestTextareaInputUsesThemeBackground(t *testing.T) {
+func TestTextareaInputDoesNotPaintBackground(t *testing.T) {
 	model := newTestModel(&fakeRunner{})
-	want := model.styles.Colors.LipglossColor(colorTerminalBackground)
 
 	for name, style := range map[string]lipgloss.Style{
 		"focused base":        model.input.FocusedStyle.Base,
@@ -2784,8 +2783,8 @@ func TestTextareaInputUsesThemeBackground(t *testing.T) {
 		"blurred cursor line": model.input.BlurredStyle.CursorLine,
 		"blurred text":        model.input.BlurredStyle.Text,
 	} {
-		if got := style.GetBackground(); got != want {
-			t.Fatalf("%s background = %#v, want %#v", name, got, want)
+		if paintsBackground(style) {
+			t.Fatalf("%s paints background %#v, want the terminal's own", name, style.GetBackground())
 		}
 	}
 }
@@ -2809,10 +2808,10 @@ func TestFirstTypedLineUsesThemeBackground(t *testing.T) {
 	model = next.(appModel)
 	rendered := model.renderInputContent()
 
-	wantBG := sgrParamSegment(t, lipgloss.NewStyle().
+	themeBG := sgrParamSegment(t, lipgloss.NewStyle().
 		Background(model.styles.Colors.LipglossColor(colorTerminalBackground)).Render("x"), "48;2;")
-	if !strings.Contains(rendered, wantBG) {
-		t.Fatalf("first input render = %q, want themed background %q", rendered, wantBG)
+	if strings.Contains(rendered, themeBG) {
+		t.Fatalf("first input render = %q, must not paint the theme background %q", rendered, themeBG)
 	}
 	wantFG := sgrParamSegment(t, bodyStyle.Render("x"), "38;2;")
 	if !strings.Contains(rendered, wantFG) {
@@ -7157,8 +7156,8 @@ func TestViewPublishesCursorThemeBackgroundAndVisual(t *testing.T) {
 	if !ok || !position.active {
 		t.Fatalf("position = %#v/%v, want active", position, ok)
 	}
-	if position.background != model.theme.Colors.TerminalBackground {
-		t.Fatalf("background = %q, want %q", position.background, model.theme.Colors.TerminalBackground)
+	if position.background != "" {
+		t.Fatalf("background = %q, want none so the terminal background shows through", position.background)
 	}
 	visual, ok := anchor.currentVisual()
 	if !ok {
@@ -7213,8 +7212,8 @@ func TestCursorThemeSwitchPublishesNewPalette(t *testing.T) {
 	}
 	_ = model.View()
 	position, ok := anchor.consume()
-	if !ok || position.background != model.theme.Colors.TerminalBackground {
-		t.Fatalf("position = %#v/%v, want new theme background", position, ok)
+	if !ok || position.background != "" {
+		t.Fatalf("position = %#v/%v, want no painted background", position, ok)
 	}
 	visual, ok := anchor.currentVisual()
 	if !ok || !visual.visible || !strings.HasPrefix(visual.color, "#") {

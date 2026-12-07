@@ -17,8 +17,8 @@ func TestNewStyleSetUsesThemePalette(t *testing.T) {
 	if got := fmt.Sprint(styles.Body.GetForeground()); got != strings.ToLower(item.Colors.Body) {
 		t.Fatalf("body foreground = %q, want %q", got, item.Colors.Body)
 	}
-	if got := fmt.Sprint(styles.Frame.GetBackground()); got != strings.ToLower(item.Colors.TerminalBackground) {
-		t.Fatalf("frame background = %q, want %q", got, item.Colors.TerminalBackground)
+	if paintsBackground(styles.Frame) || paintsBackground(styles.Body) {
+		t.Fatalf("frame/body paint a background (%v/%v); the terminal background must show through", styles.Frame.GetBackground(), styles.Body.GetBackground())
 	}
 	if got := fmt.Sprint(styles.ToolDetail.GetBackground()); got != strings.ToLower(item.Colors.ToolDetailBackground) {
 		t.Fatalf("tool background = %q, want %q", got, item.Colors.ToolDetailBackground)

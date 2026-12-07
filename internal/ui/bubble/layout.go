@@ -211,7 +211,7 @@ func (m appModel) View() string {
 			rightInset,
 		)
 	}
-	view = paintStyledBackgroundBody(view, layout.frameWidth, layout.frameHeight, m.styles.Frame, m.theme.Colors.TerminalBackground, true)
+	view = paintStyledBackgroundBody(view, layout.frameWidth, layout.frameHeight, m.styles.Frame, "", true)
 	m.updateTerminalCursorAnchor(layout)
 	return stripSoftWrapMarkers(view)
 }
@@ -558,7 +558,7 @@ func (m appModel) renderFullscreenPanelWithFooter(body, footer string) string {
 	}
 	frameLine := m.styles.Frame.Render(strings.Repeat("─", width))
 	joined := frameLine + "\n" + strings.Join(lines, "\n") + "\n" + frameLine
-	return paintStyledBackground(joined, width, height, m.styles.Frame, m.theme.Colors.TerminalBackground)
+	return paintStyledBackground(joined, width, height, m.styles.Frame, "")
 }
 
 // fullscreenHorizontalMargin 返回全屏页面的小 gutter。宽终端最多留 6 列，
@@ -756,7 +756,7 @@ func (m appModel) inputCursorTerminalPosition(layout tuiLayout) terminalCursorPo
 		active:       true,
 		upFromBottom: upFromBottom,
 		column:       maxInt(0, column),
-		background:   m.theme.Colors.TerminalBackground,
+		background:   "",
 	}
 }
 

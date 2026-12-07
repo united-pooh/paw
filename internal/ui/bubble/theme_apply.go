@@ -45,10 +45,10 @@ func (m *appModel) applyTextareaTheme() {
 	if m == nil {
 		return
 	}
-	bg := m.styles.Colors.LipglossColor(colorTerminalBackground)
-	base := lipgloss.NewStyle().Background(bg)
+	// 输入框同样不铺主题底色，透出终端背景。
+	base := lipgloss.NewStyle()
 	text := m.styles.Body
-	placeholder := lipgloss.NewStyle().Foreground(m.styles.Colors.LipglossColor(colorContextFree)).Background(bg)
+	placeholder := lipgloss.NewStyle().Foreground(m.styles.Colors.LipglossColor(colorContextFree))
 	applyTextareaStyles(&m.input, base, text, placeholder)
 }
 

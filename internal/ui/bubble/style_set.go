@@ -23,7 +23,11 @@ type StyleSet struct {
 
 func NewStyleSet(p theme.Palette) StyleSet {
 	c := NewColorManager(p)
-	bg := c.LipglossColor(colorTerminalBackground)
+	// 主题底色只作为配色计算的参照（混色、对比度、光标动画），从不铺到画面上：
+	// 终端自己的背景（含半透明/模糊）要透出来。分层面板（标题栏、用户块、
+	// 代码块等）仍各自铺浅色层。
+	bg := lipgloss.Color("")
+	base := c.LipglossColor(colorTerminalBackground)
 	surface := c.LipglossColor(colorToolDetailBackground)
 	s := StyleSet{
 		Colors:                   c,
@@ -47,7 +51,7 @@ func NewStyleSet(p theme.Palette) StyleSet {
 		MarkdownLink:             lipgloss.NewStyle().Foreground(c.LipglossColor(colorMarkdownLink)).Bold(true).Underline(true),
 		MarkdownCodeBlock:        lipgloss.NewStyle().Foreground(c.LipglossColor(colorMarkdownCodeForeground)).Background(c.LipglossColor(colorMarkdownCodeBackground)),
 		MarkdownCodeBlockBorder:  lipgloss.NewStyle().Foreground(c.LipglossColor(colorMarkdownCodeBorder)),
-		MarkdownCodeBlockLabel:   lipgloss.NewStyle().Foreground(bg).Background(c.LipglossColor(colorSignal)).Bold(true),
+		MarkdownCodeBlockLabel:   lipgloss.NewStyle().Foreground(base).Background(c.LipglossColor(colorSignal)).Bold(true),
 		MarkdownQuote:            lipgloss.NewStyle().Foreground(c.LipglossColor(colorMarkdownQuoteText)).BorderStyle(lipgloss.Border{Left: "│"}).BorderLeft(true).BorderLeftForeground(c.LipglossColor(colorMarkdownQuoteBorder)).PaddingLeft(1),
 		TranscriptContent:        lipgloss.NewStyle().Background(bg).Padding(0, mainContentPadding),
 		InputDock:                lipgloss.NewStyle().Background(bg).Padding(0, mainContentPadding),
@@ -76,7 +80,7 @@ func NewStyleSet(p theme.Palette) StyleSet {
 		StatusError:              lipgloss.NewStyle().Foreground(c.LipglossColor(colorStatusError)).Background(bg),
 		StatusMuted:              lipgloss.NewStyle().Foreground(c.LipglossColor(colorContextFree)).Background(bg),
 		Notice:                   lipgloss.NewStyle().Foreground(c.LipglossColor(colorSignal)).Background(c.LipglossColor(colorWorktreeBackground)).Bold(true).Padding(0, 1),
-		NoticeHover:              lipgloss.NewStyle().Foreground(bg).Background(c.LipglossColor(colorSignal)).Bold(true).Padding(0, 1),
+		NoticeHover:              lipgloss.NewStyle().Foreground(base).Background(c.LipglossColor(colorSignal)).Bold(true).Padding(0, 1),
 	}
 	if p.TerminalBackground == "" {
 		s.Frame = s.Frame.UnsetForeground()

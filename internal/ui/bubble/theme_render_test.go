@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
 	"paw/internal/ui/theme"
+
+	"github.com/charmbracelet/lipgloss"
 )
 
-func TestViewPaintsWholeTokyoNightLightBackground(t *testing.T) {
+func TestViewFillsFrameWithoutPaintingThemeBackground(t *testing.T) {
 	model := newThemedTestModel(t, theme.TokyoNightLight)
 	model.ready = true
 	model.width = 80
@@ -22,26 +22,34 @@ func TestViewPaintsWholeTokyoNightLightBackground(t *testing.T) {
 	if got := lipgloss.Height(view); got != 24 {
 		t.Fatalf("height = %d, want 24", got)
 	}
-	if got := model.styles.Frame.GetBackground(); got != lipgloss.Color(model.theme.Colors.TerminalBackground) {
-		t.Fatalf("frame background = %#v, want %q", got, model.theme.Colors.TerminalBackground)
-	}
-	if got := model.input.FocusedStyle.Base.GetBackground(); got != lipgloss.Color(model.theme.Colors.TerminalBackground) {
-		t.Fatalf("input background = %#v, want %q", got, model.theme.Colors.TerminalBackground)
+	if paintsBackground(model.styles.Frame) || paintsBackground(model.input.FocusedStyle.Base) {
+		t.Fatalf("frame/input paint a background; the terminal background must show through")
 	}
 }
 
-func TestThemeSwitchChangesWholeFrameBackground(t *testing.T) {
+func TestThemeSwitchChangesTextColors(t *testing.T) {
 	model := newThemedTestModel(t, theme.TokyoNight)
-	oldBackground := model.styles.Frame.GetBackground()
+	oldBody := model.styles.Body.GetForeground()
 	if err := model.applyTheme(theme.TokyoNightLight); err != nil {
 		t.Fatal(err)
 	}
-	newBackground := model.styles.Frame.GetBackground()
-	if oldBackground == newBackground {
-		t.Fatalf("frame background did not change: %#v", newBackground)
+	if model.styles.Body.GetForeground() == oldBody {
+		t.Fatalf("body foreground did not change: %#v", oldBody)
 	}
-	if newBackground != lipgloss.Color(model.theme.Colors.TerminalBackground) {
-		t.Fatalf("new background = %#v, want %q", newBackground, model.theme.Colors.TerminalBackground)
+	if paintsBackground(model.styles.Frame) {
+		t.Fatalf("theme switch started painting the frame background")
+	}
+}
+
+// paintsBackground reports whether style sets an actual background color.
+func paintsBackground(style lipgloss.Style) bool {
+	switch bg := style.GetBackground().(type) {
+	case lipgloss.NoColor:
+		return false
+	case lipgloss.Color:
+		return bg != ""
+	default:
+		return true
 	}
 }
 
@@ -70,27 +78,5 @@ func TestRestoreAfterANSIResetSkipsNonHexForeground(t *testing.T) {
 	}
 	if !strings.Contains(got, "\x1b[0m\x1b[48;2;26;27;38m") {
 		t.Fatalf("restored output = %q, want background restored after reset", got)
-	}
-}
-
-func TestViewReappliesThemeBackgroundAfterNestedStyleResets(t *testing.T) {
-	previousProfile := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(previousProfile) })
-
-	model := newThemedTestModel(t, theme.TokyoNight)
-	model.ready = true
-	model.width = 80
-	model.height = 24
-	model.transcript = []transcriptEntry{{
-		kind: entryAssistant,
-		body: "# Heading\n\nplain **bold** and `code`\n\n```go\nfmt.Println(\"hello\")\n```",
-	}}
-	model.relayout()
-	model.refreshViewport()
-	view := model.View()
-	background := "\x1b[48;2;26;27;38m"
-	if !strings.Contains(view, "\x1b[0m"+background) {
-		t.Fatalf("view does not restore theme background after nested resets")
 	}
 }

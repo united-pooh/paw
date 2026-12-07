@@ -50,7 +50,7 @@ func TestApplyThemeRebuildsRenderCacheAndRefreshesViewport(t *testing.T) {
 func TestTwoModelsCanUseDifferentThemes(t *testing.T) {
 	dark := newThemedTestModel(t, theme.TokyoNight)
 	light := newThemedTestModel(t, theme.TokyoNightLight)
-	if dark.styles.Frame.GetBackground() == light.styles.Frame.GetBackground() {
+	if dark.styles.Body.GetForeground() == light.styles.Body.GetForeground() {
 		t.Fatal("models share theme styles")
 	}
 }
