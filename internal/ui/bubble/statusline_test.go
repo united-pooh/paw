@@ -12,7 +12,7 @@ func TestRenderWorkStatusLineIdleEmpty(t *testing.T) {
 }
 
 func TestRenderWorkStatusLineThinking(t *testing.T) {
-	got := renderWorkStatusLine(workStatusThinking, "", "2m 28s", "8.0k")
+	got := renderWorkStatusLine(workStatusThinking, "", "2m 28s", "↓ 8.0k")
 	for _, want := range []string{glyphStatus, "思考中", "ctrl+c 中断", "2m 28s", "↓ 8.0k tok"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("思考中状态行缺 %q: %q", want, got)
@@ -21,7 +21,7 @@ func TestRenderWorkStatusLineThinking(t *testing.T) {
 }
 
 func TestRenderWorkStatusLineTool(t *testing.T) {
-	got := renderWorkStatusLine(workStatusTool, "Bash", "0m 12s", "1.2k")
+	got := renderWorkStatusLine(workStatusTool, "Bash", "0m 12s", "↓ 1.2k")
 	for _, want := range []string{glyphStatus, "执行", "中", "Shell", "ctrl+c 中断", "0m 12s"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("工具状态行缺 %q: %q", want, got)

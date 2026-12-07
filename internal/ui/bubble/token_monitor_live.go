@@ -34,6 +34,12 @@ type tokenLiveState struct {
 	requestOutput             float64
 	requestOutputKnown        bool
 	estimatedAtUsage          float64
+	// completedInput sums the prompt tokens (cache included) of the turn's
+	// finished model calls; requestInput is the current call's reported or
+	// estimated prompt size.
+	completedInput    float64
+	requestInput      float64
+	requestInputKnown bool
 }
 
 func (s *tokenLiveState) beginTurn(at time.Time) {
@@ -50,7 +56,9 @@ func (s *tokenLiveState) start(id string, at time.Time) {
 		output, estimated := s.outputCount()
 		s.completedOutput += output
 		s.completedEstimated = s.completedEstimated || estimated
+		s.completedInput += s.requestInput
 	}
+	s.requestInput, s.requestInputKnown = 0, false
 	s.requestID, s.started, s.active = id, at, true
 	s.firstText, s.finished, s.total = time.Time{}, time.Time{}, 0
 	s.requestEnded = false
@@ -59,12 +67,50 @@ func (s *tokenLiveState) start(id string, at time.Time) {
 }
 
 func (s *tokenLiveState) usage(usage model.Usage) {
-	if !s.turnActive || usage.RequestID == "" || usage.RequestID != s.requestID || !usage.Knowledge().Output {
+	if !s.turnActive || usage.RequestID == "" || usage.RequestID != s.requestID {
 		return
 	}
-	s.requestOutput = float64(usage.Breakdown().Output)
+	known := usage.Knowledge()
+	breakdown := usage.Breakdown()
+	if known.Input {
+		s.requestInput = float64(breakdown.Input + breakdown.CacheRead + breakdown.CacheCreation)
+		s.requestInputKnown = true
+	}
+	if !known.Output {
+		return
+	}
+	s.requestOutput = float64(breakdown.Output)
 	s.requestOutputKnown = true
 	s.estimatedAtUsage = s.total
+}
+
+// estimateInput records the expected prompt size of the current call until
+// the provider reports the real input usage.
+func (s *tokenLiveState) estimateInput(tokens int) {
+	if s.requestID == "" || s.requestInputKnown || tokens <= 0 {
+		return
+	}
+	s.requestInput = float64(tokens)
+}
+
+// turnTokenUsage formats the turn's cumulative token use for the status
+// line: "↑ input" while the current call has produced no output yet, and
+// "↓ output" otherwise. It returns "" before anything is known.
+func (s tokenLiveState) turnTokenUsage() string {
+	output, _ := s.outputCount()
+	waitingForOutput := s.active && output == 0
+	if waitingForOutput {
+		input := s.completedInput + s.requestInput
+		if input <= 0 {
+			return ""
+		}
+		return "↑ " + formatCompactTokenCount(int(input))
+	}
+	turnOutput := s.completedOutput + output
+	if turnOutput <= 0 {
+		return ""
+	}
+	return "↓ " + formatCompactTokenCount(int(turnOutput))
 }
 
 func (s tokenLiveState) outputCount() (float64, bool) {

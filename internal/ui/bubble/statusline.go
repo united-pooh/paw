@@ -9,8 +9,9 @@ import (
 )
 
 // statusline.go：底部唯一规范状态行。
-// 格式：`⚒ {动作}…  ctrl+c 中断 · {耗时} · ↓{tok/s}`
-// ⚒ 是静态字符——耗时与 tok/s 数字本身在跳动，即是活动指示（同 commandcode）。
+// 格式：`⚒ {动作}…  ctrl+c 中断 · {耗时} · ↑/↓ {本轮 token} tok`
+// ⚒ 是静态字符——耗时与 token 数字本身在跳动，即是活动指示（同 commandcode）。
+// 等待模型首个输出时显示 ↑ 本轮累计输入，出字后显示 ↓ 本轮累计输出。
 // 空闲时整行不渲染（返回 ""）。
 
 type workStatusKind int
@@ -40,12 +41,12 @@ func (m appModel) workStatusState(now time.Time) (workStatusKind, string, string
 	}
 	if tool := m.latestRunningToolName(); tool != "" {
 		if isInteractiveToolName(tool) {
-			return workStatusPermission, "", m.turnElapsed(now), m.turnTokRate(now)
+			return workStatusPermission, "", m.turnElapsed(now), m.tokenMonitor.live.turnTokenUsage()
 		}
-		return workStatusTool, tool, m.turnElapsed(now), m.turnTokRate(now)
+		return workStatusTool, tool, m.turnElapsed(now), m.tokenMonitor.live.turnTokenUsage()
 	}
 	if m.isAgentWorking() {
-		return workStatusThinking, "", m.turnElapsed(now), m.turnTokRate(now)
+		return workStatusThinking, "", m.turnElapsed(now), m.tokenMonitor.live.turnTokenUsage()
 	}
 	if finished := m.tokenMonitor.live.turnFinished; !finished.IsZero() && now.Sub(finished) < workStatusDoneWindow {
 		if turn := m.tokenMonitor.live.view(now).TurnElapsed; turn > 0 {
@@ -80,26 +81,16 @@ func (m appModel) turnElapsed(now time.Time) string {
 	return formatTurnTimer(m.turnStartedAt, now)
 }
 
-// turnTokRate 返回当前回合输出 tok/s（压缩格式）；无样本返回空串。
-func (m appModel) turnTokRate(now time.Time) string {
-	v := m.tokenMonitor.live.view(now)
-	rate := tokenMonitorRate(v.Current)
-	if rate <= 0 {
-		return ""
-	}
-	return formatCompactTokenCount(int(rate))
-}
-
 // renderWorkStatusRegion 把状态行渲染成严格 width cell 的一行。
 func (m appModel) renderWorkStatusRegion(width int) string {
 	width = maxInt(1, width)
-	kind, tool, elapsed, tokRate := m.workStatusState(m.animationNow())
-	return fitStyledCellLine(renderWorkStatusLine(kind, tool, elapsed, tokRate), width)
+	kind, tool, elapsed, tokens := m.workStatusState(m.animationNow())
+	return fitStyledCellLine(renderWorkStatusLine(kind, tool, elapsed, tokens), width)
 }
 
-// renderWorkStatusLine 组装状态行。elapsed/tokRate 为已格式化字符串
-// （如 "2m 28s"、"1.2k"）；为空的分段自动省略。idle 返回空串。
-func renderWorkStatusLine(kind workStatusKind, toolName, elapsed, tokRate string) string {
+// renderWorkStatusLine 组装状态行。elapsed/tokens 为已格式化字符串
+// （如 "2m 28s"、"↓ 1.2k"）；为空的分段自动省略。idle 返回空串。
+func renderWorkStatusLine(kind workStatusKind, toolName, elapsed, tokens string) string {
 	if kind == workStatusIdle {
 		return ""
 	}
@@ -131,8 +122,8 @@ func renderWorkStatusLine(kind workStatusKind, toolName, elapsed, tokRate string
 	if elapsed = strings.TrimSpace(elapsed); elapsed != "" {
 		parts = append(parts, dim.Render(elapsed))
 	}
-	if tokRate = strings.TrimSpace(tokRate); tokRate != "" {
-		parts = append(parts, dim.Render("↓ "+tokRate+" tok"))
+	if tokens = strings.TrimSpace(tokens); tokens != "" {
+		parts = append(parts, dim.Render(tokens+" tok"))
 	}
 	// 动作与提示之间空两格，其后分段用 " · "（对齐 commandcode 的疏密节奏）。
 	head := parts[0]

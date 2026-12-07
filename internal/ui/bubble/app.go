@@ -159,6 +159,8 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, systemThemeTickCmd(m.ctx)
 	case tokenMonitorStartMsg:
 		m.tokenMonitor.live.start(msg.id, msg.at)
+		// 上游报告输入用量前，用当前上下文占用估算本次请求的输入。
+		m.tokenMonitor.live.estimateInput(m.contextStats().UsedTokens)
 		cmd := m.tokenMonitorCommand()
 		return m, cmd
 	case tokenMonitorActivityMsg:
