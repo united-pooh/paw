@@ -84,5 +84,9 @@ func (m appModel) needsUIAnimationFrames(now time.Time) bool {
 	if m.hasRunningTasks() {
 		return true
 	}
+	// /model 正在实时检测服务商：驱动检测中 spinner。
+	if m.modelWizard != nil && m.modelWizard.refreshing {
+		return true
+	}
 	return false
 }

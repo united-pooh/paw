@@ -222,7 +222,7 @@ func TestControllerConfiguredActivationOnlySwitchesActiveModel(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			harness := newControllerTestHarness(t, controllerDiscoveryDocument(Auth{}), []DiscoveredModel{{ProviderID: "local", Name: "a"}}, nil)
+			harness := newControllerTestHarness(t, controllerDiscoveryDocument(Auth{}), []DiscoveredModel{{ProviderID: "local", Name: "a"}, {ProviderID: "local", Name: "configured"}}, nil)
 			before := harness.manager.Snapshot()
 			_, beforeApplies := harness.runtime.state()
 
@@ -591,7 +591,7 @@ func TestControllerCommitConflictRollsBackRuntimeBeforeSubscriptionAppliesWinner
 }
 
 func TestControllerCatalogSelectionRejectsDiscoveredIDRemappedToConfiguredOccupant(t *testing.T) {
-	harness := newControllerTestHarness(t, controllerDiscoveryDocument(Auth{}), []DiscoveredModel{{ProviderID: "local", Name: "a"}}, nil)
+	harness := newControllerTestHarness(t, controllerDiscoveryDocument(Auth{}), []DiscoveredModel{{ProviderID: "local", Name: "a"}, {ProviderID: "local", Name: "occupant"}}, nil)
 	selection, err := harness.manager.Snapshot().CatalogSelection("local/a")
 	if err != nil {
 		t.Fatal(err)
@@ -722,4 +722,22 @@ func TestControllerSaveModelConfigUsesCatalogIdentityNormalization(t *testing.T)
 			t.Fatalf("active ID = %q, want exact configured alias", got)
 		}
 	})
+}
+
+func TestControllerRemembersLastModelPerProvider(t *testing.T) {
+	harness := newControllerTestHarness(t, controllerDiscoveryDocument(Auth{}), []DiscoveredModel{{ProviderID: "local", Name: "a"}, {ProviderID: "local", Name: "configured"}}, nil)
+	if got := harness.controller.LastModelForProvider("local"); got != "" {
+		t.Fatalf("fresh last model = %q, want none", got)
+	}
+	if err := harness.controller.SetActiveModelID("local/configured"); err != nil {
+		t.Fatal(err)
+	}
+	if got := harness.controller.LastModelForProvider("local"); got != "local/configured" {
+		t.Fatalf("last model = %q, want local/configured", got)
+	}
+
+	reopened := openControllerTestHarness(t, harness.paths, []DiscoveredModel{{ProviderID: "local", Name: "a"}}, nil)
+	if got := reopened.controller.LastModelForProvider("local"); got != "local/configured" {
+		t.Fatalf("last model after restart = %q, want local/configured", got)
+	}
 }

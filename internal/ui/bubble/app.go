@@ -243,6 +243,9 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.taskUpdates = nil
 		}
 		return m, nil
+	case modelDiscoveryRefreshedMsg:
+		m.applyModelDiscoveryRefresh(msg)
+		return m, nil
 	case cursorFrameMsg:
 		m.uiAnimationFrameScheduled = false
 		m.cursorFrameAt = time.Time(msg)

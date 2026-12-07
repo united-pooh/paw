@@ -188,15 +188,13 @@ func configStatusSummary(snapshot configv2.Snapshot) string {
 
 func discoveryStatusSummary(status configv2.DiscoveryStatus, now time.Time) string {
 	return fmt.Sprintf(
-		"discovery source=%s provider=%s discovered=%d filtered=%d effective=%d cache=%s attempted=%t cacheProviders=%d attemptedAt=%s succeededAt=%s discoveredAt=%s age=%s skip=%s error=%s",
+		"discovery source=%s provider=%s discovered=%d filtered=%d effective=%d attempted=%t attemptedAt=%s succeededAt=%s discoveredAt=%s age=%s skip=%s error=%s",
 		safeDiscoveryStatusLabel(status.Source),
 		safeDiscoveryStatusLabel(status.ProviderID),
 		status.DiscoveredCount,
 		status.FilteredCount,
 		status.EffectiveCount,
-		safeDiscoveryStatusLabel(status.CacheState),
 		status.Attempted,
-		status.CacheProviders,
 		discoveryTimeLabel(status.AttemptedAt),
 		discoveryTimeLabel(status.SucceededAt),
 		discoveryTimeLabel(status.DiscoveredAt),

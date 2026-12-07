@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"paw/internal/capability/model"
+	configv2 "paw/internal/platform/config"
 )
 
 // currentModelConfig 返回当前模型配置；没有控制器时返回空配置。
@@ -23,6 +24,12 @@ func (m appModel) configForProfile(profile model.Profile) model.Config {
 	cfg := profile.Config()
 	cfg.Profiles = m.currentModelConfig().Profiles
 	return cfg
+}
+
+// modelRecentsReader is the optional controller capability that remembers the
+// model last used under each provider.
+type modelRecentsReader interface {
+	LastModelForProvider(provider string) string
 }
 
 // prepareModelWizardStep resolves the selected provider and creates the model
@@ -54,12 +61,22 @@ func (m *appModel) prepareModelWizardStep() {
 		}
 	}
 	wizard.selectedModel = 0
+	// 预选顺序：当前 active 模型 → 该服务商上次使用的模型 → 当前模型同名项。
+	preferred := []string{wizard.catalogActiveID}
+	if recents, ok := m.configCenterController.(modelRecentsReader); ok {
+		preferred = append(preferred, recents.LastModelForProvider(option.id))
+	}
 	selectedActive := false
-	for index, selection := range wizard.modelSelections {
-		if selection.ID == wizard.catalogActiveID {
-			wizard.selectedModel = index
-			selectedActive = true
-			break
+	for _, id := range preferred {
+		if selectedActive || id == "" {
+			continue
+		}
+		for index, selection := range wizard.modelSelections {
+			if selection.ID == id {
+				wizard.selectedModel = index
+				selectedActive = true
+				break
+			}
 		}
 	}
 	if !selectedActive {
@@ -289,6 +306,9 @@ func (m appModel) renderModelStep() string {
 		wizardTitleStyle.Render("Choose model"),
 		fmt.Sprintf("Provider: %s", m.modelWizard.selectedProvider().label),
 	}
+	if status := m.providerDiscoveryStatus(m.modelWizard.selectedProvider()); status != "" {
+		lines = append(lines, status)
+	}
 
 	icon := m.styles.InputPrompt.Copy().Bold(true).Render("⌕")
 	var searchText string
@@ -320,6 +340,9 @@ func (m appModel) renderModelStep() string {
 		for position := start; position < end; position++ {
 			index := indices[position]
 			name := m.modelWizard.modelOptions[index]
+			if index < len(m.modelWizard.modelSelections) && m.modelWizard.staleIDs[m.modelWizard.modelSelections[index].ID] {
+				name += "（上游已下线）"
+			}
 			if index == m.modelWizard.selectedModel {
 				lines = append(lines, m.styles.SelectionSelected.Render("> "+name))
 			} else {
@@ -348,10 +371,37 @@ func (m appModel) renderProviderStep() string {
 		} else {
 			text = unselectedProviderStyle.Render(text)
 		}
+		if status := m.providerDiscoveryStatus(option); status != "" {
+			text += "  " + status
+		}
 		lines = append(lines, text)
 	}
 	if maxItems < len(m.modelWizard.providerOptions) {
 		lines = append(lines, fmt.Sprintf("(%d/%d) Use up/down to scroll", m.modelWizard.selectedIndex+1, len(m.modelWizard.providerOptions)))
 	}
+	if m.modelWizard.refreshErr != "" {
+		lines = append(lines, labelErrorStyle.Render("✗ 模型检测失败："+m.modelWizard.refreshErr))
+	}
 	return strings.Join(lines, "\n")
+}
+
+// providerDiscoveryStatus renders one provider's live discovery state: a
+// spinner while /model is checking, the model count after success, or the
+// failure reason. Providers without discovery show nothing.
+func (m appModel) providerDiscoveryStatus(option modelProviderOption) string {
+	state, enabled := m.modelWizard.providerDiscoveryState(option)
+	if !enabled {
+		return ""
+	}
+	if m.modelWizard.refreshing {
+		return m.styles.StatusRunning.Render(spinnerFrame(m.spinnerFrameIdx) + " 检测中")
+	}
+	switch state.State {
+	case configv2.ProviderDiscoveryOK:
+		return m.styles.StatusMuted.Render(fmt.Sprintf("✓ %d 个模型", state.Models))
+	case configv2.ProviderDiscoveryFailed:
+		reason := strings.TrimPrefix(state.Error, "model discovery failed: ")
+		return labelErrorStyle.Render("✗ " + truncateStyledCellLine(reason, 48) + "，仅显示手写模型")
+	}
+	return ""
 }

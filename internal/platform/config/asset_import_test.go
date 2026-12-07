@@ -51,12 +51,11 @@ args = ["serve"]
 	}
 
 	paths := Paths{
-		Home:                legacyHome,
-		GlobalConfig:        filepath.Join(legacyHome, "config.jsonc"),
-		Settings:            filepath.Join(legacyHome, "settings.json"),
-		MCP:                 filepath.Join(legacyHome, "mcp.toml"),
-		ModelDiscoveryCache: filepath.Join(legacyHome, "model-discovery-cache.json"),
-		LegacyV2Home:        v2Home,
+		Home:         legacyHome,
+		GlobalConfig: filepath.Join(legacyHome, "config.jsonc"),
+		Settings:     filepath.Join(legacyHome, "settings.json"),
+		MCP:          filepath.Join(legacyHome, "mcp.toml"),
+		LegacyV2Home: v2Home,
 	}
 	if diagnostics := copyLegacyAssets(paths); len(diagnostics) != 0 {
 		t.Fatalf("copyLegacyAssets diagnostics=%v", diagnostics)

@@ -262,6 +262,9 @@ type CatalogModel struct {
 	ID     string
 	Model  Model
 	Source ModelSource
+	// Stale marks the active manual model whose provider's live discovery no
+	// longer lists it. It stays selectable so the running session keeps working.
+	Stale bool
 }
 
 // CatalogSelection pins the exact catalog entry and Snapshot revision observed
@@ -285,10 +288,23 @@ type DiscoveryStatus struct {
 	DiscoveredCount int
 	FilteredCount   int
 	EffectiveCount  int
-	CacheProviders  int
-	CacheState      string
 	SkippedReason   string
 	LastError       string
+	// Providers holds the last live discovery outcome per enabled provider
+	// checked in this process.
+	Providers map[string]ProviderDiscoveryState
+}
+
+const (
+	ProviderDiscoveryOK     = "ok"
+	ProviderDiscoveryFailed = "failed"
+)
+
+type ProviderDiscoveryState struct {
+	State     string
+	Models    int
+	Error     string
+	CheckedAt time.Time
 }
 
 // SandboxWorkspace 是工作区允许的沙箱覆盖：仅 pool（性能调优），且受全局硬上限
@@ -351,6 +367,12 @@ func (s Snapshot) Clone() Snapshot {
 // CatalogSelection resolves an exact catalog ID first. For compatibility with
 // callers that surround an ID with whitespace, it falls back to trimmed ID
 // comparison only when that comparison identifies exactly one catalog entry.
+// DiscoveryProviders returns the sorted provider keys whose live model
+// discovery is enabled.
+func (s Snapshot) DiscoveryProviders() []string {
+	return discoveryTargets(s.Document)
+}
+
 func (s Snapshot) CatalogSelection(requestedID string) (CatalogSelection, error) {
 	if item, ok := s.EffectiveModels[requestedID]; ok {
 		return newCatalogSelection(s.Revision, requestedID, item), nil

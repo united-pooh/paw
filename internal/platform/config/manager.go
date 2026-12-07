@@ -43,9 +43,21 @@ type retainedDiscovery struct {
 }
 
 type pendingDiscovery struct {
-	ProviderID  string
-	Discovery   retainedDiscovery
-	CacheModels []string
+	ProviderID string
+	Discovery  retainedDiscovery
+}
+
+type pendingFailure struct {
+	EndpointFingerprint string
+	Format              string
+	Detail              string
+	CheckedAt           time.Time
+}
+
+type providerDiscoveryRecord struct {
+	State               ProviderDiscoveryState
+	EndpointFingerprint string
+	Format              string
 }
 
 type retainedDiscoveryDiagnostic struct {
@@ -56,18 +68,13 @@ type retainedDiscoveryDiagnostic struct {
 	Format              string
 }
 
-const (
-	discoveryDiagnosticCacheRead  = "cache-read"
-	discoveryDiagnosticCacheWrite = "cache-write"
-	discoveryDiagnosticTarget     = "target"
-)
+const discoveryDiagnosticTarget = "target"
 
 type Manager struct {
 	paths                       Paths
 	credentials                 CredentialStore
 	debounce                    time.Duration
 	discoverer                  ModelDiscoverer
-	discoveryCacheWriter        func(string, discoveryCacheFile) error
 	configWriter                configCASWriter
 	configWriteHook             func() error
 	disableModelDiscovery       bool
@@ -75,8 +82,8 @@ type Manager struct {
 	confirmedDiscoveries        []string
 	autoRegisterDiagnostic      *Diagnostic
 	pendingDiscoveries          map[string]pendingDiscovery
-	discoveryCache              discoveryCacheFile
-	discoveryCacheInvalid       bool
+	pendingFailures             map[string]pendingFailure
+	providerStates              map[string]providerDiscoveryRecord
 	discoveryStatus             DiscoveryStatus
 	discoveryTargetFingerprint  string
 	discoveryTargetFormat       string
@@ -98,13 +105,6 @@ type Manager struct {
 }
 
 func Open(ctx context.Context, options Options) (*Manager, error) {
-	return openManager(ctx, options, writeDiscoveryCache)
-}
-
-func openManager(ctx context.Context, options Options, cacheWriter func(string, discoveryCacheFile) error) (*Manager, error) {
-	if cacheWriter == nil {
-		cacheWriter = writeDiscoveryCache
-	}
 	paths := options.Paths
 	if strings.TrimSpace(paths.Home) == "" {
 		var err error
@@ -172,16 +172,15 @@ func openManager(ctx context.Context, options Options, cacheWriter func(string, 
 		credentials:           options.Credentials,
 		debounce:              options.Debounce,
 		discoverer:            options.Discoverer,
-		discoveryCacheWriter:  cacheWriter,
 		configWriter:          atomicWriteConfigFileCAS,
 		disableModelDiscovery: options.DisableModelDiscovery,
 		retainedDiscoveries:   map[string]retainedDiscovery{},
 		pendingDiscoveries:    map[string]pendingDiscovery{},
-		discoveryCache:        emptyDiscoveryCache(),
+		pendingFailures:       map[string]pendingFailure{},
+		providerStates:        map[string]providerDiscoveryRecord{},
 		subscribers:           map[chan Snapshot]struct{}{},
 		done:                  make(chan struct{}),
 	}
-	manager.loadModelDiscoveryCache()
 	document, activeID, err := manager.loadDiscoverySelection()
 	if err == nil && !options.AsyncModelDiscovery {
 		manager.initializeModelDiscovery(ctx, document, activeID)
@@ -487,51 +486,55 @@ func (m *Manager) parseCandidateWithWorkspace(raw []byte, workspaceState configF
 	}, nil
 }
 
-func (m *Manager) loadModelDiscoveryCache() {
-	cache, err := readDiscoveryCache(m.paths.ModelDiscoveryCache)
-	m.discoveryCacheInvalid = err != nil
-	if err != nil {
-		cache = emptyDiscoveryCache()
-		m.startupDiscoveryDiagnostics = append(m.startupDiscoveryDiagnostics, retainedDiscoveryDiagnostic{
-			Kind: discoveryDiagnosticCacheRead,
-			Diagnostic: Diagnostic{
-				Severity: "warning",
-				File:     m.paths.ModelDiscoveryCache,
-				Message:  "model discovery cache could not be read; continuing without cached models",
-			},
-		})
+func (m *Manager) initializeModelDiscovery(ctx context.Context, document Document, activeID string) {
+	targets := m.prepareModelDiscovery(document, activeID)
+	activeProviderID := activeDiscoveryProvider(document, activeID)
+	for _, result := range m.requestDiscoveryTargets(ctx, document, targets) {
+		m.stageProviderDiscovery(document, result.providerID, activeProviderID, result.models, result.detail)
 	}
-	m.discoveryCache = cache
-	m.retainedDiscoveries = map[string]retainedDiscovery{}
 }
 
-func (m *Manager) initializeModelDiscovery(ctx context.Context, document Document, activeID string) {
-	for _, providerID := range m.prepareModelDiscovery(document, activeID) {
-		models, detail := m.requestProviderModels(ctx, document, providerID)
-		m.stageProviderDiscovery(document, providerID, activeDiscoveryProvider(document, activeID), models, detail)
+type discoveryResult struct {
+	providerID string
+	models     []DiscoveredModel
+	detail     string
+}
+
+// requestDiscoveryTargets queries every target concurrently, so a refresh
+// takes as long as the slowest provider rather than the sum of all of them.
+// Results keep the order of targets.
+func (m *Manager) requestDiscoveryTargets(ctx context.Context, document Document, targets []string) []discoveryResult {
+	results := make([]discoveryResult, len(targets))
+	var wg sync.WaitGroup
+	for index, providerID := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			models, detail := m.requestProviderModels(ctx, document, providerID)
+			results[index] = discoveryResult{providerID: providerID, models: models, detail: detail}
+		}()
 	}
+	wg.Wait()
+	return results
 }
 
 func (m *Manager) prepareModelDiscovery(document Document, activeID string) []string {
 	m.confirmedDiscoveries = nil
-	_, cacheProviders := matchingCachedDiscoveries(document, m.discoveryCache)
 	activeProviderID := activeDiscoveryProvider(document, activeID)
 	m.discoveryStatus = DiscoveryStatus{
-		ProviderID:     activeProviderID,
-		Source:         "manual-only",
-		CacheProviders: cacheProviders,
-		CacheState:     "missing",
+		ProviderID: activeProviderID,
+		Source:     "manual-only",
 	}
 
 	targets := discoveryTargets(document)
 	if m.disableModelDiscovery {
 		m.discoveryStatus.SkippedReason = "disabled"
-		m.applyActiveProviderCacheState(document, activeProviderID)
+		m.applyActiveProviderTarget(document, activeProviderID)
 		return nil
 	}
 	if len(targets) == 0 {
 		m.discoveryStatus.SkippedReason = "no-enabled-providers"
-		m.applyActiveProviderCacheState(document, activeProviderID)
+		m.applyActiveProviderTarget(document, activeProviderID)
 		return nil
 	}
 
@@ -540,9 +543,9 @@ func (m *Manager) prepareModelDiscovery(document Document, activeID string) []st
 	return targets
 }
 
-// applyActiveProviderCacheState surfaces the active provider's cache state on
+// applyActiveProviderTarget records the active provider's discovery target on
 // the single startup DiscoveryStatus without running a live request.
-func (m *Manager) applyActiveProviderCacheState(document Document, activeProviderID string) {
+func (m *Manager) applyActiveProviderTarget(document Document, activeProviderID string) {
 	if activeProviderID == "" {
 		return
 	}
@@ -558,15 +561,13 @@ func (m *Manager) applyActiveProviderCacheState(document Document, activeProvide
 	format := resolved.Discovery.Format
 	m.discoveryTargetFingerprint = fingerprint
 	m.discoveryTargetFormat = format
-	m.discoveryStatus.CacheState = cacheStateForProvider(m.discoveryCache, m.discoveryCacheInvalid, activeProviderID, fingerprint, format)
 }
 
 func (m *Manager) requestProviderModels(ctx context.Context, document Document, providerID string) ([]DiscoveredModel, string) {
 	provider := mergePreset(providerID, document.Providers[providerID])
-
-	// discoveryMu serializes requests and proxy changes after Open returns.
-	if applier, ok := m.discoverer.(proxyApplier); ok {
-		applier.SetProxy(effectiveProxy(document, provider))
+	discoverer := m.discoverer
+	if scoped, ok := discoverer.(proxyScopedDiscoverer); ok {
+		discoverer = scoped.WithProxy(effectiveProxy(document, provider))
 	}
 
 	credential := ""
@@ -577,11 +578,11 @@ func (m *Manager) requestProviderModels(ctx context.Context, document Document, 
 			return nil, "model discovery credential is unavailable"
 		}
 	}
-	if m.discoverer == nil {
+	if discoverer == nil {
 		return nil, "model discovery is unavailable"
 	}
 
-	models, err := m.discoverer.Discover(ctx, providerID, provider, credential)
+	models, err := discoverer.Discover(ctx, providerID, provider, credential)
 	if err != nil {
 		return nil, safeModelDiscoveryError(err)
 	}
@@ -592,25 +593,25 @@ func (m *Manager) stageProviderDiscovery(document Document, providerID, activePr
 	provider := mergePreset(providerID, document.Providers[providerID])
 	fingerprint := discoveryEndpointFingerprint(provider)
 	format := provider.Discovery.Format
-	targetCache, targetCacheMatched := matchingCacheEntry(m.discoveryCache, providerID, fingerprint, format)
 	if providerID == activeProviderID {
 		m.discoveryTargetFingerprint = fingerprint
 		m.discoveryTargetFormat = format
-		m.discoveryStatus.CacheState = cacheStateForProvider(m.discoveryCache, m.discoveryCacheInvalid, providerID, fingerprint, format)
-		if targetCacheMatched {
-			m.discoveryStatus.Source = "cache"
-			m.discoveryStatus.DiscoveredAt = targetCache.DiscoveredAt
-		}
 	}
 	if detail != "" {
-		m.retainTargetDiscoveryDiagnostic(m.discoveryFailureDiagnostic(providerID, targetCacheMatched, detail), providerID, fingerprint, format)
+		m.retainTargetDiscoveryDiagnostic(m.discoveryFailureDiagnostic(providerID, detail), providerID, fingerprint, format)
+		m.pendingFailures[providerID] = pendingFailure{
+			EndpointFingerprint: fingerprint,
+			Format:              format,
+			Detail:              detail,
+			CheckedAt:           time.Now().UTC(),
+		}
 		if providerID == activeProviderID {
 			m.discoveryStatus.LastError = detail
 		}
 		return
 	}
 
-	models, cacheNames, filteredCount := normalizeLiveDiscoveredModels(providerID, models)
+	models, filteredCount := normalizeLiveDiscoveredModels(providerID, models)
 	succeededAt := time.Now().UTC()
 	discovery := retainedDiscovery{
 		Models:              cloneDiscoveredModels(models),
@@ -621,9 +622,8 @@ func (m *Manager) stageProviderDiscovery(document Document, providerID, activePr
 		FilteredCount:       filteredCount,
 	}
 	m.pendingDiscoveries[providerID] = pendingDiscovery{
-		ProviderID:  providerID,
-		Discovery:   discovery,
-		CacheModels: append([]string{}, cacheNames...),
+		ProviderID: providerID,
+		Discovery:  discovery,
 	}
 	if providerID == activeProviderID {
 		m.discoveryStatus.Source = "live"
@@ -634,7 +634,7 @@ func (m *Manager) stageProviderDiscovery(document Document, providerID, activePr
 }
 
 func (m *Manager) finalizeModelDiscovery(document Document, activeID string) {
-	if len(m.pendingDiscoveries) == 0 {
+	if len(m.pendingDiscoveries) == 0 && len(m.pendingFailures) == 0 {
 		return
 	}
 	activeProviderID := activeDiscoveryProvider(document, activeID)
@@ -642,9 +642,28 @@ func (m *Manager) finalizeModelDiscovery(document Document, activeID string) {
 
 	pendingList := m.pendingDiscoveries
 	m.pendingDiscoveries = map[string]pendingDiscovery{}
+	failures := m.pendingFailures
+	m.pendingFailures = map[string]pendingFailure{}
 
-	updatedCache := cloneDiscoveryCache(m.discoveryCache)
-	cacheChanged := false
+	// A failed provider loses any earlier live result: its upstream cannot be
+	// reached, so showing an older model list would hide the failure.
+	for providerID, failure := range failures {
+		provider, ok := currentDiscoveryProvider(document, providerID)
+		if !ok || discoveryEndpointFingerprint(provider) != failure.EndpointFingerprint || provider.Discovery.Format != failure.Format {
+			continue
+		}
+		delete(m.retainedDiscoveries, providerID)
+		m.providerStates[providerID] = providerDiscoveryRecord{
+			State: ProviderDiscoveryState{
+				State:     ProviderDiscoveryFailed,
+				Error:     failure.Detail,
+				CheckedAt: failure.CheckedAt,
+			},
+			EndpointFingerprint: failure.EndpointFingerprint,
+			Format:              failure.Format,
+		}
+	}
+
 	providerIDs := make([]string, 0, len(pendingList))
 	for providerID := range pendingList {
 		providerIDs = append(providerIDs, providerID)
@@ -652,21 +671,8 @@ func (m *Manager) finalizeModelDiscovery(document Document, activeID string) {
 	sort.Strings(providerIDs)
 	for _, providerID := range providerIDs {
 		pending := pendingList[providerID]
-		configuredProvider, exists := document.Providers[pending.ProviderID]
-		if !exists {
-			if pending.ProviderID == activeProviderID {
-				activeDiscarded = true
-			}
-			continue
-		}
-		provider := mergePreset(pending.ProviderID, configuredProvider)
-		if provider.Discovery == nil || provider.Discovery.Enabled == nil || !*provider.Discovery.Enabled {
-			if pending.ProviderID == activeProviderID {
-				activeDiscarded = true
-			}
-			continue
-		}
-		if discoveryEndpointFingerprint(provider) != pending.Discovery.EndpointFingerprint || provider.Discovery.Format != pending.Discovery.Format {
+		provider, ok := currentDiscoveryProvider(document, pending.ProviderID)
+		if !ok || discoveryEndpointFingerprint(provider) != pending.Discovery.EndpointFingerprint || provider.Discovery.Format != pending.Discovery.Format {
 			if pending.ProviderID == activeProviderID {
 				activeDiscarded = true
 			}
@@ -677,37 +683,38 @@ func (m *Manager) finalizeModelDiscovery(document Document, activeID string) {
 		retained.Models = cloneDiscoveredModels(retained.Models)
 		m.retainedDiscoveries[pending.ProviderID] = retained
 		m.confirmedDiscoveries = append(m.confirmedDiscoveries, pending.ProviderID)
-		updatedCache.Providers[pending.ProviderID] = discoveryCacheEntry{
+		m.providerStates[pending.ProviderID] = providerDiscoveryRecord{
+			State: ProviderDiscoveryState{
+				State:     ProviderDiscoveryOK,
+				Models:    len(retained.Models),
+				CheckedAt: retained.DiscoveredAt,
+			},
 			EndpointFingerprint: retained.EndpointFingerprint,
 			Format:              retained.Format,
-			DiscoveredAt:        retained.DiscoveredAt,
-			Models:              append([]string{}, pending.CacheModels...),
 		}
-		cacheChanged = true
 	}
 
 	if activeDiscarded {
 		m.discardUnconfirmedLiveDiscovery()
 	}
-	if !cacheChanged {
-		return
+}
+
+// currentDiscoveryProvider resolves providerID in document and reports whether
+// it still has discovery enabled.
+func currentDiscoveryProvider(document Document, providerID string) (Provider, bool) {
+	configured, exists := document.Providers[providerID]
+	if !exists {
+		return Provider{}, false
 	}
-	if err := m.discoveryCacheWriter(m.paths.ModelDiscoveryCache, cloneDiscoveryCache(updatedCache)); err != nil {
-		m.discoveryStatus.CacheState = "write-failed"
-		m.retainCacheWriteDiagnostic(Diagnostic{
-			Severity: "warning",
-			File:     m.paths.ModelDiscoveryCache,
-			Message:  "live model discovery succeeded, but its cache could not be updated",
-		})
-		return
+	provider := mergePreset(providerID, configured)
+	if provider.Discovery == nil || provider.Discovery.Enabled == nil || !*provider.Discovery.Enabled {
+		return Provider{}, false
 	}
-	m.discoveryCache = updatedCache
-	m.discoveryCacheInvalid = false
-	_, m.discoveryStatus.CacheProviders = matchingCachedDiscoveries(document, m.discoveryCache)
-	m.discoveryStatus.CacheState = "updated"
+	return provider, true
 }
 
 func (m *Manager) discardPendingModelDiscovery() {
+	m.pendingFailures = map[string]pendingFailure{}
 	if len(m.pendingDiscoveries) == 0 {
 		return
 	}
@@ -729,27 +736,6 @@ func (m *Manager) retainTargetDiscoveryDiagnostic(diagnostic Diagnostic, provide
 		EndpointFingerprint: fingerprint,
 		Format:              format,
 	})
-}
-
-func (m *Manager) retainCacheWriteDiagnostic(diagnostic Diagnostic) {
-	m.startupDiscoveryDiagnostics = append(m.startupDiscoveryDiagnostics, retainedDiscoveryDiagnostic{
-		Diagnostic: diagnostic,
-		Kind:       discoveryDiagnosticCacheWrite,
-	})
-}
-
-func cloneDiscoveryCache(cache discoveryCacheFile) discoveryCacheFile {
-	cloned := discoveryCacheFile{
-		Version:   cache.Version,
-		Providers: make(map[string]discoveryCacheEntry, len(cache.Providers)),
-	}
-	for providerID, entry := range cache.Providers {
-		if entry.Models != nil {
-			entry.Models = append([]string{}, entry.Models...)
-		}
-		cloned.Providers[providerID] = entry
-	}
-	return cloned
 }
 
 // activeDiscoveryProvider returns the provider the active model belongs to,
@@ -775,14 +761,15 @@ func effectiveProxy(document Document, provider Provider) *model.ProxyConfig {
 	return model.CloneProxyConfig(document.Proxy)
 }
 
-// proxyApplier 是 ModelDiscoverer 的可选扩展：运行期把生效代理注入发现器。
-type proxyApplier interface {
-	SetProxy(*model.ProxyConfig)
+// proxyScopedDiscoverer 是 ModelDiscoverer 的可选扩展：为单个 provider 返回
+// 使用其生效代理的发现器，并发请求之间互不影响。
+type proxyScopedDiscoverer interface {
+	WithProxy(*model.ProxyConfig) ModelDiscoverer
 }
 
 // discoveryTargets returns the sorted provider IDs whose resolved discovery
-// configuration is enabled. Startup and explicit refreshes run every target
-// serially, bounded per provider.
+// configuration is enabled. Startup and explicit refreshes query every target
+// concurrently, bounded per provider.
 func discoveryTargets(document Document) []string {
 	providerIDs := make([]string, 0, len(document.Providers))
 	for providerID := range document.Providers {
@@ -800,56 +787,7 @@ func discoveryTargets(document Document) []string {
 	return targets
 }
 
-func matchingCachedDiscoveries(document Document, cache discoveryCacheFile) (map[string]retainedDiscovery, int) {
-	matched := make(map[string]retainedDiscovery)
-	providerIDs := make([]string, 0, len(document.Providers))
-	for providerID := range document.Providers {
-		providerIDs = append(providerIDs, providerID)
-	}
-	sort.Strings(providerIDs)
-	for _, providerID := range providerIDs {
-		provider := mergePreset(providerID, document.Providers[providerID])
-		if provider.Discovery == nil || provider.Discovery.Enabled == nil || !*provider.Discovery.Enabled {
-			continue
-		}
-		fingerprint := discoveryEndpointFingerprint(provider)
-		entry, ok := matchingCacheEntry(cache, providerID, fingerprint, provider.Discovery.Format)
-		if !ok {
-			continue
-		}
-		models := make([]DiscoveredModel, len(entry.Models))
-		for index, name := range entry.Models {
-			models[index] = DiscoveredModel{ProviderID: providerID, Name: name}
-		}
-		matched[providerID] = retainedDiscovery{
-			Models:              models,
-			EndpointFingerprint: fingerprint,
-			Format:              provider.Discovery.Format,
-			DiscoveredAt:        entry.DiscoveredAt,
-			Origin:              "cache",
-		}
-	}
-	return matched, len(matched)
-}
-
-func cacheStateForProvider(cache discoveryCacheFile, invalid bool, providerID, fingerprint, format string) string {
-	if invalid {
-		return "invalid"
-	}
-	if _, exists := cache.Providers[providerID]; !exists {
-		return "missing"
-	}
-	if _, ok := matchingCacheEntry(cache, providerID, fingerprint, format); ok {
-		return "matched"
-	}
-	return "rejected"
-}
-
-func (m *Manager) discoveryFailureDiagnostic(providerID string, targetCacheMatched bool, detail string) Diagnostic {
-	fallback := "manual models"
-	if targetCacheMatched {
-		fallback = "matching cached models"
-	}
+func (m *Manager) discoveryFailureDiagnostic(providerID string, detail string) Diagnostic {
 	detail = strings.TrimSpace(detail)
 	if detail == "" {
 		detail = "model discovery failed"
@@ -858,7 +796,7 @@ func (m *Manager) discoveryFailureDiagnostic(providerID string, targetCacheMatch
 		Severity: "warning",
 		File:     m.paths.GlobalConfig,
 		Field:    "providers." + providerID + ".discovery",
-		Message:  detail + "; continuing with " + fallback,
+		Message:  detail + "; continuing with manual models",
 	}
 }
 
@@ -880,7 +818,7 @@ func safeModelDiscoveryError(err error) string {
 	return "model discovery failed"
 }
 
-func normalizeLiveDiscoveredModels(providerID string, models []DiscoveredModel) ([]DiscoveredModel, []string, int) {
+func normalizeLiveDiscoveredModels(providerID string, models []DiscoveredModel) ([]DiscoveredModel, int) {
 	normalizedProviderID := strings.TrimSpace(providerID)
 	unique := make(map[string]struct{}, len(models))
 	filteredCount := 0
@@ -900,23 +838,22 @@ func normalizeLiveDiscoveredModels(providerID string, models []DiscoveredModel) 
 		}
 		unique[name] = struct{}{}
 	}
-	cacheNames := make([]string, 0, len(unique))
+	names := make([]string, 0, len(unique))
 	for name := range unique {
-		cacheNames = append(cacheNames, name)
+		names = append(names, name)
 	}
-	sort.Strings(cacheNames)
-	normalized := make([]DiscoveredModel, len(cacheNames))
-	for index, name := range cacheNames {
+	sort.Strings(names)
+	normalized := make([]DiscoveredModel, len(names))
+	for index, name := range names {
 		normalized[index] = DiscoveredModel{ProviderID: providerID, Name: name}
 	}
-	return normalized, append([]string{}, cacheNames...), filteredCount
+	return normalized, filteredCount
 }
 
 func (m *Manager) matchingRetainedDiscoveries(document Document) (map[string][]DiscoveredModel, map[string]retainedDiscovery) {
-	// Cache entries are derived afresh from the immutable full cache for every
-	// candidate. Applicable process-local live results then replace the cache
-	// entry for their provider, including an intentionally empty live result.
-	matched, _ := matchingCachedDiscoveries(document, m.discoveryCache)
+	// Only process-local live results apply, and only while the provider still
+	// has the same discovery target, including an intentionally empty result.
+	matched := make(map[string]retainedDiscovery)
 	providerIDs := make([]string, 0, len(document.Providers))
 	for providerID := range document.Providers {
 		providerIDs = append(providerIDs, providerID)
@@ -961,36 +898,25 @@ func (m *Manager) applicableDiscoveryDiagnostics(document Document) []Diagnostic
 
 	diagnostics := make([]Diagnostic, 0, len(m.startupDiscoveryDiagnostics))
 	for _, retained := range m.startupDiscoveryDiagnostics {
-		switch retained.Kind {
-		case discoveryDiagnosticCacheRead:
-			if m.discoveryCacheInvalid {
-				diagnostics = append(diagnostics, retained.Diagnostic)
-			}
-		case discoveryDiagnosticCacheWrite:
+		if retained.Kind != discoveryDiagnosticTarget {
+			continue
+		}
+		want, ok := current[retained.ProviderID]
+		if ok && want.EndpointFingerprint == retained.EndpointFingerprint && want.Format == retained.Format {
 			diagnostics = append(diagnostics, retained.Diagnostic)
-		case discoveryDiagnosticTarget:
-			want, ok := current[retained.ProviderID]
-			if ok && want.EndpointFingerprint == retained.EndpointFingerprint && want.Format == retained.Format {
-				diagnostics = append(diagnostics, retained.Diagnostic)
-			}
 		}
 	}
 	return diagnostics
 }
 
 func (m *Manager) discoveryStatusForDocument(document Document, activeID string, matched map[string]retainedDiscovery) DiscoveryStatus {
-	_, cacheProviders := matchingCachedDiscoveries(document, m.discoveryCache)
 	providerID := activeDiscoveryProvider(document, activeID)
 	status := DiscoveryStatus{
-		ProviderID:     providerID,
-		Source:         "manual-only",
-		CacheProviders: cacheProviders,
-		CacheState:     "missing",
+		ProviderID: providerID,
+		Source:     "manual-only",
 	}
+	status.Providers = m.providerStatesForDocument(document)
 	if providerID == "" {
-		if m.discoveryCacheInvalid {
-			status.CacheState = "invalid"
-		}
 		return status
 	}
 
@@ -1004,11 +930,10 @@ func (m *Manager) discoveryStatusForDocument(document Document, activeID string,
 	}
 	sameStartupTarget := enabled && providerID == m.discoveryStatus.ProviderID && fingerprint == m.discoveryTargetFingerprint && format == m.discoveryTargetFormat
 	if sameStartupTarget {
+		providers := status.Providers
 		status = m.discoveryStatus
 		status.ProviderID = providerID
-		status.CacheProviders = cacheProviders
-	} else {
-		status.CacheState = cacheStateForProvider(m.discoveryCache, m.discoveryCacheInvalid, providerID, fingerprint, format)
+		status.Providers = providers
 	}
 
 	status.Source = "manual-only"
@@ -1025,16 +950,31 @@ func (m *Manager) discoveryStatusForDocument(document Document, activeID string,
 		status = clearDiscoveryAttempt(status)
 		status.ProviderID = providerID
 		status.Source = "manual-only"
-		status.CacheProviders = cacheProviders
 		status.DiscoveredAt = time.Time{}
 		status.SkippedReason = "provider-disabled"
-		if _, exists := m.discoveryCache.Providers[providerID]; exists && status.CacheState != "invalid" {
-			status.CacheState = "rejected"
-		}
 	case !sameStartupTarget:
 		status.SkippedReason = ""
 	}
 	return status
+}
+
+// providerStatesForDocument reports the last live discovery outcome of every
+// provider that currently has discovery enabled; providers never checked in
+// this process are absent.
+func (m *Manager) providerStatesForDocument(document Document) map[string]ProviderDiscoveryState {
+	states := make(map[string]ProviderDiscoveryState)
+	for _, providerID := range discoveryTargets(document) {
+		record, ok := m.providerStates[providerID]
+		if !ok {
+			continue
+		}
+		provider := mergePreset(providerID, document.Providers[providerID])
+		if record.EndpointFingerprint != discoveryEndpointFingerprint(provider) || record.Format != provider.Discovery.Format {
+			continue
+		}
+		states[providerID] = record.State
+	}
+	return states
 }
 
 func clearDiscoveryAttempt(status DiscoveryStatus) DiscoveryStatus {
@@ -1063,7 +1003,7 @@ func (m *Manager) candidateFromRawWithWorkspace(ctx context.Context, raw []byte,
 
 func (m *Manager) candidateFromParsed(ctx context.Context, raw []byte, parsed parsedCandidate, revision uint64) Snapshot {
 	discoveredModels, retainedProvenance := m.matchingRetainedDiscoveries(parsed.document)
-	catalog, stats := buildEffectiveCatalog(parsed.document, discoveredModels)
+	catalog, stats := buildEffectiveCatalog(parsed.document, discoveredModels, parsed.activeID)
 	runtimeConfig, ready, runtimeDiagnostics := m.runtimeConfig(ctx, parsed.document, parsed.workspace, parsed.activeID, catalog)
 	diagnostics := append([]Diagnostic(nil), parsed.diagnostics...)
 	diagnostics = append(diagnostics, m.applicableDiscoveryDiagnostics(parsed.document)...)
@@ -1437,7 +1377,7 @@ func (m *Manager) prepareUpdate(ctx context.Context, expectedRevision uint64, op
 
 // RefreshModelDiscovery reruns live discovery against every currently enabled
 // provider, persisting models when auto-registration is enabled. Ordinary
-// model selection and file reloads continue to reuse retained/cache results,
+// model selection and file reloads continue to reuse retained live results,
 // while provider edits in /config call this method after the durable update.
 func (m *Manager) RefreshModelDiscovery(ctx context.Context) (Snapshot, error) {
 	if ctx == nil {
@@ -1465,17 +1405,10 @@ func (m *Manager) RefreshModelDiscovery(ctx context.Context) (Snapshot, error) {
 		return current, err
 	}
 
-	// A fresh attempt supersedes earlier per-target/cache-write diagnostics.
-	// Keep cache-read diagnostics until a successful cache write repairs the
-	// loaded cache; applicableDiscoveryDiagnostics hides them once repaired.
-	retainedDiagnostics := make([]retainedDiscoveryDiagnostic, 0, len(m.startupDiscoveryDiagnostics))
-	for _, diagnostic := range m.startupDiscoveryDiagnostics {
-		if diagnostic.Kind == discoveryDiagnosticCacheRead {
-			retainedDiagnostics = append(retainedDiagnostics, diagnostic)
-		}
-	}
-	m.startupDiscoveryDiagnostics = retainedDiagnostics
+	// A fresh attempt supersedes earlier per-target diagnostics.
+	m.startupDiscoveryDiagnostics = nil
 	m.pendingDiscoveries = map[string]pendingDiscovery{}
+	m.pendingFailures = map[string]pendingFailure{}
 	m.initializeModelDiscovery(ctx, parsed.document, parsed.activeID)
 	m.finalizeModelDiscovery(parsed.document, parsed.activeID)
 

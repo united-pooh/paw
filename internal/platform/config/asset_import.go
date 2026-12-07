@@ -61,7 +61,6 @@ func legacyV2AssetsPresent(sourceRoot string) bool {
 	for _, name := range []string{
 		"config.jsonc",
 		"config-v1.backup.json",
-		"model-discovery-cache.json",
 		"settings.json",
 		"mcp.toml",
 	} {
@@ -160,7 +159,6 @@ func migrateLegacyV2Assets(sourceRoot string, paths Paths) []Diagnostic {
 
 	copyIfMissing(filepath.Join(sourceRoot, "config.jsonc"), paths.GlobalConfig)
 	copyIfMissing(filepath.Join(sourceRoot, "config-v1.backup.json"), filepath.Join(paths.Home, "config-v1.backup.json"))
-	copyIfMissing(filepath.Join(sourceRoot, "model-discovery-cache.json"), paths.ModelDiscoveryCache)
 
 	mergeIfBoth := func(source, destination string, merge func(string, string, string) error) {
 		sourceInfo, sourceErr := os.Stat(source)

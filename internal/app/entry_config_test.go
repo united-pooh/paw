@@ -19,16 +19,15 @@ func TestEffectiveYoloModeUsesConfigOrCommandLine(t *testing.T) {
 
 func TestConfigOpenOptionsUsesExplicitWorkerMode(t *testing.T) {
 	paths := configv2.Paths{
-		Home:                "/tmp/paw",
-		GlobalConfig:        "/tmp/paw/config.jsonc",
-		Settings:            "/tmp/paw/settings.json",
-		MCP:                 "/tmp/paw/mcp.toml",
-		Skills:              "/tmp/paw/skills",
-		Schemas:             "/tmp/paw/schemas",
-		Schema:              "/tmp/paw/schemas/config-v2.schema.json",
-		ModelDiscoveryCache: "/tmp/paw/model-discovery-cache.json",
-		WorkspaceRoot:       "/tmp/workspace",
-		WorkspaceConfig:     "/tmp/workspace/.paw/config.jsonc",
+		Home:            "/tmp/paw",
+		GlobalConfig:    "/tmp/paw/config.jsonc",
+		Settings:        "/tmp/paw/settings.json",
+		MCP:             "/tmp/paw/mcp.toml",
+		Skills:          "/tmp/paw/skills",
+		Schemas:         "/tmp/paw/schemas",
+		Schema:          "/tmp/paw/schemas/config-v2.schema.json",
+		WorkspaceRoot:   "/tmp/workspace",
+		WorkspaceConfig: "/tmp/workspace/.paw/config.jsonc",
 	}
 	tests := []struct {
 		name     string

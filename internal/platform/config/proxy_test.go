@@ -18,8 +18,9 @@ func (d *proxyObservingDiscoverer) Discover(context.Context, string, Provider, s
 	return []DiscoveredModel{{Name: "live"}}, nil
 }
 
-func (d *proxyObservingDiscoverer) SetProxy(proxy *model.ProxyConfig) {
+func (d *proxyObservingDiscoverer) WithProxy(proxy *model.ProxyConfig) ModelDiscoverer {
 	d.proxy = model.CloneProxyConfig(proxy)
+	return d
 }
 
 func TestSetProxyOperationRoundTrip(t *testing.T) {

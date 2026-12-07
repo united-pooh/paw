@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,13 +17,22 @@ import (
 )
 
 type fakeConfigCenterDiscoverer struct {
+	mu     sync.Mutex
 	models []configv2.DiscoveredModel
 	calls  int
 }
 
 func (d *fakeConfigCenterDiscoverer) Discover(_ context.Context, _ string, _ configv2.Provider, _ string) ([]configv2.DiscoveredModel, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.calls++
 	return append([]configv2.DiscoveredModel(nil), d.models...), nil
+}
+
+func (d *fakeConfigCenterDiscoverer) setModels(models ...configv2.DiscoveredModel) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.models = models
 }
 
 func newConfigCenterHarness(t *testing.T) (*configv2.Controller, *modelcfg.Client) {
@@ -37,6 +47,18 @@ func newConfigCenterHarnessWithDiscovery(t *testing.T, discovered []configv2.Dis
 
 func newConfigCenterHarnessWithOptions(t *testing.T, discovered []configv2.DiscoveredModel, discoveryEnabled bool) (*configv2.Controller, *modelcfg.Client) {
 	t.Helper()
+	var discoverer *fakeConfigCenterDiscoverer
+	if discoveryEnabled {
+		discoverer = &fakeConfigCenterDiscoverer{models: discovered}
+	}
+	return newConfigCenterHarnessWithDiscoverer(t, discoverer)
+}
+
+// newConfigCenterHarnessWithDiscoverer enables discovery when discoverer is
+// non-nil, letting a test change the upstream model list after startup.
+func newConfigCenterHarnessWithDiscoverer(t *testing.T, discoverer *fakeConfigCenterDiscoverer) (*configv2.Controller, *modelcfg.Client) {
+	t.Helper()
+	discoveryEnabled := discoverer != nil
 	for _, name := range []string{"PAW_MODEL", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OLLAMA_HOST", "OLLAMA_MODEL"} {
 		t.Setenv(name, "")
 	}
@@ -71,7 +93,7 @@ func newConfigCenterHarnessWithOptions(t *testing.T, discovered []configv2.Disco
 		DisableModelDiscovery: !discoveryEnabled,
 	}
 	if discoveryEnabled {
-		options.Discoverer = &fakeConfigCenterDiscoverer{models: discovered}
+		options.Discoverer = discoverer
 	}
 	manager, err := configv2.Open(context.Background(), options)
 	if err != nil {
@@ -579,7 +601,7 @@ func configCenterOptionIndex(t *testing.T, app appModel, label string) int {
 }
 
 func TestConfigCenterModelsShowEffectiveCatalogSourcesAndCurrentState(t *testing.T) {
-	controller, _ := newConfigCenterHarnessWithDiscovery(t, []configv2.DiscoveredModel{{ProviderID: "local", Name: "live"}})
+	controller, _ := newConfigCenterHarnessWithDiscovery(t, []configv2.DiscoveredModel{{ProviderID: "local", Name: "live"}, {ProviderID: "local", Name: "one"}, {ProviderID: "local", Name: "two"}})
 	if err := controller.SetActiveModelID("local/two"); err != nil {
 		t.Fatal(err)
 	}
@@ -821,7 +843,7 @@ func TestConfigCenterModelActionRejectsCatalogSelectionThatChangedAfterDisplay(t
 }
 
 func TestConfigCenterRecoversFromStaleModelActionAfterBackRefresh(t *testing.T) {
-	controller, _ := newConfigCenterHarnessWithDiscovery(t, []configv2.DiscoveredModel{{ProviderID: "local", Name: "live"}})
+	controller, _ := newConfigCenterHarnessWithDiscovery(t, []configv2.DiscoveredModel{{ProviderID: "local", Name: "live"}, {ProviderID: "local", Name: "one"}, {ProviderID: "local", Name: "two"}, {ProviderID: "local", Name: "replacement"}})
 	app := newModel(context.Background(), &fakeRunner{}, "session", controller, nil, nil, nil, newTerminalCursorAnchor())
 	app.configCenterController = controller
 	app.openConfigCenter()
@@ -910,7 +932,7 @@ func TestConfigCenterDiscoveredModelActionsOnlyActivateAndRegister(t *testing.T)
 }
 
 func TestModelCommandAcceptsDiscoveredCatalogIDAndShowsDiscoveryStatus(t *testing.T) {
-	controller, client := newConfigCenterHarnessWithDiscovery(t, []configv2.DiscoveredModel{{ProviderID: "local", Name: "live"}})
+	controller, client := newConfigCenterHarnessWithDiscovery(t, []configv2.DiscoveredModel{{ProviderID: "local", Name: "live"}, {ProviderID: "local", Name: "one"}, {ProviderID: "local", Name: "two"}})
 	app := newModel(context.Background(), &fakeRunner{}, "session", controller, nil, nil, nil, newTerminalCursorAnchor())
 	app.configCenterController = controller
 
@@ -930,7 +952,7 @@ func TestModelCommandAcceptsDiscoveredCatalogIDAndShowsDiscoveryStatus(t *testin
 
 	app.handleCommand("/model status")
 	status := app.transcript[len(app.transcript)-1].body
-	for _, want := range []string{"registered=3 effective=3", "discovery source=live", "provider=local", "discovered=1", "filtered=0", "cache=updated", "discoveredAt=", "age="} {
+	for _, want := range []string{"registered=3 effective=3", "discovery source=live", "provider=local", "discovered=3", "filtered=0", "discoveredAt=", "age="} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("model status missing %q: %q", want, status)
 		}
@@ -938,7 +960,7 @@ func TestModelCommandAcceptsDiscoveredCatalogIDAndShowsDiscoveryStatus(t *testin
 }
 
 func TestConfigStatusAndDiagnosticsShowSanitizedDiscoveryStatus(t *testing.T) {
-	controller, _ := newConfigCenterHarnessWithDiscovery(t, []configv2.DiscoveredModel{{ProviderID: "local", Name: "live"}})
+	controller, _ := newConfigCenterHarnessWithDiscovery(t, []configv2.DiscoveredModel{{ProviderID: "local", Name: "live"}, {ProviderID: "local", Name: "one"}, {ProviderID: "local", Name: "two"}})
 	app := newModel(context.Background(), &fakeRunner{}, "session", controller, nil, nil, nil, newTerminalCursorAnchor())
 	app.configCenterController = controller
 	app.ready = true
@@ -948,7 +970,7 @@ func TestConfigStatusAndDiagnosticsShowSanitizedDiscoveryStatus(t *testing.T) {
 
 	app.handleCommand("/config status")
 	status := app.transcript[len(app.transcript)-1].body
-	for _, want := range []string{"registered=2 effective=3", "discovery source=live", "provider=local", "discovered=1", "filtered=0", "cache=updated", "attemptedAt=", "succeededAt=", "discoveredAt=", "age=", "skip=(none)", "error=(none)"} {
+	for _, want := range []string{"registered=2 effective=3", "discovery source=live", "provider=local", "discovered=3", "filtered=0", "attemptedAt=", "succeededAt=", "discoveredAt=", "age=", "skip=(none)", "error=(none)"} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("config status missing %q: %q", want, status)
 		}
@@ -958,7 +980,7 @@ func TestConfigStatusAndDiagnosticsShowSanitizedDiscoveryStatus(t *testing.T) {
 	app.configCenter.page = configCenterDiagnostics
 	diagnostics := ansi.Strip(app.renderConfigCenterBox())
 	compactDiagnostics := strings.NewReplacer(" ", "", "\n", "", "│", "").Replace(diagnostics)
-	for _, want := range []string{"discoverysource=live", "provider=local", "discovered=1", "effective=3", "cache=updated", "age="} {
+	for _, want := range []string{"discoverysource=live", "provider=local", "discovered=3", "effective=3", "age="} {
 		if !strings.Contains(compactDiagnostics, want) {
 			t.Fatalf("diagnostics missing %q: %q", want, diagnostics)
 		}
@@ -985,7 +1007,6 @@ func TestDiscoveryStatusSanitizesAllTextFieldsAndTruncatesByCells(t *testing.T) 
 	snapshot.Discovery = configv2.DiscoveryStatus{
 		Source:        "li\x1b[2Jve\nSOURCE_LINE",
 		ProviderID:    "loc\x1b]0;owned\x07al\nPROVIDER_LINE",
-		CacheState:    "mat\u009b2Jched\r\nCACHE_LINE",
 		SkippedReason: "dis\x00abled\tSKIP_LINE",
 		LastError:     "bad\x1bPignored\x1b\\\nERROR_LINE\x07",
 	}
@@ -1005,7 +1026,6 @@ func TestDiscoveryStatusSanitizesAllTextFieldsAndTruncatesByCells(t *testing.T) 
 	for _, want := range []string{
 		"source=live SOURCE_LINE",
 		"provider=local PROVIDER_LINE",
-		"cache=matched CACHE_LINE",
 		"skip=disabled SKIP_LINE",
 		"error=bad ERROR_LINE",
 	} {
@@ -1063,14 +1083,12 @@ func TestDiscoveryStatusSummaryIncludesSafeSkipAndError(t *testing.T) {
 		DiscoveredCount: 12,
 		FilteredCount:   3,
 		EffectiveCount:  14,
-		CacheProviders:  2,
-		CacheState:      "matched",
 		SkippedReason:   "disabled",
 		LastError:       "model discovery failed: kind=auth_failed status=401: provider authentication failed",
 	}
 
 	summary := discoveryStatusSummary(status, now)
-	for _, want := range []string{"attempted=true", "source=cache", "provider=local", "discovered=12", "filtered=3", "effective=14", "cache=matched", "cacheProviders=2", "attemptedAt=2026-08-11T11:57:00Z", "succeededAt=2026-08-11T11:58:00Z", "discoveredAt=2026-08-11T11:58:30Z", "age=1m30s", "skip=disabled", "error=model discovery failed: kind=auth_failed status=401: provider authentication failed"} {
+	for _, want := range []string{"attempted=true", "source=cache", "provider=local", "discovered=12", "filtered=3", "effective=14", "attemptedAt=2026-08-11T11:57:00Z", "succeededAt=2026-08-11T11:58:00Z", "discoveredAt=2026-08-11T11:58:30Z", "age=1m30s", "skip=disabled", "error=model discovery failed: kind=auth_failed status=401: provider authentication failed"} {
 		if !strings.Contains(summary, want) {
 			t.Fatalf("summary missing %q: %q", want, summary)
 		}

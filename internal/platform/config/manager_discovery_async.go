@@ -20,20 +20,8 @@ func (m *Manager) startModelDiscovery(parent context.Context, document Document,
 		defer cancel()
 		defer m.discoveryMu.Unlock()
 
-		type result struct {
-			providerID string
-			models     []DiscoveredModel
-			detail     string
-		}
 		startedAt := time.Now().UTC()
-		results := make([]result, 0, len(targets))
-		for _, providerID := range targets {
-			if ctx.Err() != nil {
-				return
-			}
-			models, detail := m.requestProviderModels(ctx, document, providerID)
-			results = append(results, result{providerID, models, detail})
-		}
+		results := m.requestDiscoveryTargets(ctx, document, targets)
 
 		// Only the commit phase shares state with updates and the file watcher.
 		m.updateMu.Lock()

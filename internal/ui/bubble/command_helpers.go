@@ -24,12 +24,18 @@ func (m *appModel) handleModelCommand(invocation string) tea.Cmd {
 	args := strings.TrimSpace(commandArgs(invocation))
 	switch args {
 	case "":
-		if m.configCenterController != nil {
-			m.modelWizard = newModelWizard(m.currentModelConfig(), m.configCenterController.Snapshot())
-		} else {
-			m.modelWizard = newModelWizard(m.currentModelConfig())
-		}
 		m.pending = nil
+		if m.configCenterController == nil {
+			m.modelWizard = newModelWizard(m.currentModelConfig())
+			return nil
+		}
+		snapshot := m.configCenterController.Snapshot()
+		m.modelWizard = newModelWizard(m.currentModelConfig(), snapshot)
+		if len(snapshot.DiscoveryProviders()) == 0 {
+			return nil
+		}
+		m.modelWizard.refreshing = true
+		return tea.Batch(refreshModelDiscoveryCmd(m.ctx, m.configCenterController, m.modelWizard), m.scheduleUIAnimationFrame())
 	case "status":
 		cfg := m.currentModelConfig()
 		stableID := ""

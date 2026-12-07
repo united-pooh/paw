@@ -27,7 +27,7 @@ func TestBuildEffectiveCatalogManualOverridesDiscovered(t *testing.T) {
 		"local": {{ProviderID: "local", Name: "chat-model"}, {ProviderID: "local", Name: "other"}},
 	}
 
-	catalog, stats := buildEffectiveCatalog(document, discovered)
+	catalog, stats := buildEffectiveCatalog(document, discovered, "")
 
 	if len(catalog) != 2 || stats.Merged != 2 {
 		t.Fatalf("catalog=%#v stats=%#v", catalog, stats)
@@ -54,7 +54,7 @@ func TestBuildEffectiveCatalogSameNameDifferentProvidersDoNotConflict(t *testing
 		"second": {{ProviderID: "second", Name: "shared"}},
 	}
 
-	catalog, stats := buildEffectiveCatalog(document, discovered)
+	catalog, stats := buildEffectiveCatalog(document, discovered, "")
 
 	if stats.Merged != 2 {
 		t.Fatalf("catalog=%#v stats=%#v", catalog, stats)
@@ -80,7 +80,7 @@ func TestBuildEffectiveCatalogStableIDCollisionAppendsHash(t *testing.T) {
 		"local": {{ProviderID: "local", Name: "chat"}},
 	}
 
-	catalog, _ := buildEffectiveCatalog(document, discovered)
+	catalog, _ := buildEffectiveCatalog(document, discovered, "")
 
 	hash := sha256.Sum256([]byte("local\x00chat"))
 	id := fmt.Sprintf("local/chat~%x", hash[:4])
@@ -116,7 +116,7 @@ func TestBuildEffectiveCatalogIgnoresDiscoveryUnlessResolvedEnabled(t *testing.T
 		"disabled":    {{ProviderID: "disabled", Name: "retained"}},
 	}
 
-	catalog, stats := buildEffectiveCatalog(document, discovered)
+	catalog, stats := buildEffectiveCatalog(document, discovered, "")
 
 	if len(catalog) != len(document.Models) || stats.Merged != len(document.Models) {
 		t.Fatalf("catalog=%#v stats=%#v", catalog, stats)
@@ -146,7 +146,7 @@ func TestBuildEffectiveCatalogPreservesConfiguredAliases(t *testing.T) {
 		"local": {{ProviderID: "local", Name: "chat"}},
 	}
 
-	catalog, stats := buildEffectiveCatalog(document, discovered)
+	catalog, stats := buildEffectiveCatalog(document, discovered, "")
 
 	if len(catalog) != 2 || stats.Merged != 2 {
 		t.Fatalf("catalog=%#v stats=%#v", catalog, stats)
@@ -220,7 +220,7 @@ func TestBuildEffectiveCatalogTrimsProviderIDsWithoutChangingDocumentIdentity(t 
 		},
 	}
 
-	catalog, stats := buildEffectiveCatalog(document, discovered)
+	catalog, stats := buildEffectiveCatalog(document, discovered, "")
 
 	if len(catalog) != 2 || stats.Discovered != 2 || stats.Filtered != 0 || stats.Merged != 2 {
 		t.Fatalf("catalog=%#v stats=%#v", catalog, stats)
@@ -687,7 +687,7 @@ func TestBuildEffectiveCatalogReplaceSupersedesManualWithMetadata(t *testing.T) 
 		"local": {{ProviderID: "local", Name: "chat-model"}, {ProviderID: "local", Name: "fresh-model"}},
 	}
 
-	catalog, stats := buildEffectiveCatalog(document, discovered)
+	catalog, stats := buildEffectiveCatalog(document, discovered, "")
 
 	if len(catalog) != 2 || stats.Merged != 2 {
 		t.Fatalf("catalog=%#v stats=%#v", catalog, stats)
@@ -737,7 +737,7 @@ func TestBuildEffectiveCatalogReplaceFallsBackToManualWhenNoDiscovery(t *testing
 		{},
 		{"local": {}},
 	} {
-		catalog, _ := buildEffectiveCatalog(document, discovered)
+		catalog, _ := buildEffectiveCatalog(document, discovered, "")
 		got, ok := catalog["manual-chat"]
 		if !ok || got.Source != ModelSourceConfigured {
 			t.Fatalf("manual fallback lost for discovered=%#v: %#v present=%v", discovered, got, ok)
@@ -759,7 +759,7 @@ func TestBuildEffectiveCatalogReplaceFilteredEmptySupersedesManual(t *testing.T)
 		"local": {{ProviderID: "local", Name: "chat-model"}},
 	}
 
-	catalog, stats := buildEffectiveCatalog(document, discovered)
+	catalog, stats := buildEffectiveCatalog(document, discovered, "")
 
 	if len(catalog) != 0 || stats.Merged != 0 {
 		t.Fatalf("replace with fully filtered discovery should supersede manual: catalog=%#v stats=%#v", catalog, stats)
@@ -805,5 +805,44 @@ func TestMergePresetDiscoveryModeDefaultsAndOverrides(t *testing.T) {
 	}
 	if resolved.Discovery.Path != "models" || resolved.Discovery.Format != DiscoveryFormatOpenAIList {
 		t.Fatalf("preset fields lost during mode override: %#v", resolved.Discovery)
+	}
+}
+
+func TestBuildEffectiveCatalogHidesManualModelsMissingUpstream(t *testing.T) {
+	document := Document{
+		Providers: map[string]Provider{
+			"live":    {Discovery: &DiscoveryConfig{Enabled: boolPointer(true), Mode: DiscoveryModeMerge}},
+			"offline": {Discovery: &DiscoveryConfig{Enabled: boolPointer(true), Mode: DiscoveryModeMerge}},
+		},
+		Models: map[string]Model{
+			"live/current": {Provider: "live", Name: "current", ContextWindow: 64000},
+			"live/expired": {Provider: "live", Name: "expired"},
+			"live/using":   {Provider: "live", Name: "using-but-gone"},
+			"offline/kept": {Provider: "offline", Name: "kept"},
+		},
+	}
+	discovered := map[string][]DiscoveredModel{
+		"live": {{ProviderID: "live", Name: "current"}, {ProviderID: "live", Name: "new"}},
+	}
+
+	catalog, stats := buildEffectiveCatalog(document, discovered, "live/using")
+
+	if _, ok := catalog["live/expired"]; ok {
+		t.Fatalf("manual model missing upstream stayed visible: %#v", catalog)
+	}
+	if got := catalog["live/current"]; got.Source != ModelSourceConfigured || got.Model.ContextWindow != 64000 || got.Stale {
+		t.Fatalf("manual model still served upstream changed: %#v", got)
+	}
+	if got, ok := catalog["live/using"]; !ok || !got.Stale {
+		t.Fatalf("active model missing upstream must stay selectable and be marked stale: %#v", got)
+	}
+	if _, ok := catalog["offline/kept"]; !ok {
+		t.Fatalf("provider without a live result must keep manual models: %#v", catalog)
+	}
+	if _, ok := catalog["live/new"]; !ok {
+		t.Fatalf("discovered model missing: %#v", catalog)
+	}
+	if stats.Stale != 1 {
+		t.Fatalf("stale count = %d, want 1", stats.Stale)
 	}
 }

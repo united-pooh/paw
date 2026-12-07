@@ -291,6 +291,16 @@ type modelWizard struct {
 	catalogActiveID   string
 	catalogBound      bool
 	err               string
+	// refreshing is true while the live discovery started by /model runs.
+	refreshing bool
+	// refreshErr is the error of the last /model discovery refresh.
+	refreshErr string
+	// discoveryProviders lists providers with live discovery enabled.
+	discoveryProviders map[string]bool
+	providerStates     map[string]configv2.ProviderDiscoveryState
+	// staleIDs are catalog IDs kept only because they are the active model
+	// although live discovery no longer lists them.
+	staleIDs map[string]bool
 }
 
 type settingWizardStep int
@@ -341,16 +351,33 @@ func newModelWizard(current model.Config, snapshots ...configv2.Snapshot) *model
 	if len(snapshots) == 0 {
 		return wizard
 	}
-	snapshot := snapshots[0]
-	wizard.catalogBound = true
-	wizard.catalogActiveID = snapshot.ActiveModelID
+	wizard.bindCatalog(snapshots[0])
+	return wizard
+}
+
+// bindCatalog pins the wizard's model rows and discovery state to snapshot.
+func (w *modelWizard) bindCatalog(snapshot configv2.Snapshot) {
+	w.catalogBound = true
+	w.catalogActiveID = snapshot.ActiveModelID
+	w.catalogSelections = nil
+	w.staleIDs = map[string]bool{}
 	for _, id := range sortedCatalogModelIDs(snapshot.EffectiveModels) {
 		selection, err := snapshot.CatalogSelection(id)
 		if err == nil {
-			wizard.catalogSelections = append(wizard.catalogSelections, selection)
+			w.catalogSelections = append(w.catalogSelections, selection)
+		}
+		if snapshot.EffectiveModels[id].Stale {
+			w.staleIDs[id] = true
 		}
 	}
-	return wizard
+	w.discoveryProviders = map[string]bool{}
+	for _, providerID := range snapshot.DiscoveryProviders() {
+		w.discoveryProviders[providerID] = true
+	}
+	w.providerStates = map[string]configv2.ProviderDiscoveryState{}
+	for providerID, state := range snapshot.Discovery.Providers {
+		w.providerStates[providerID] = state
+	}
 }
 
 func modelProviderOptionsForConfig(current model.Config) []modelProviderOption {

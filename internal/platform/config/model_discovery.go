@@ -34,11 +34,11 @@ type HTTPModelDiscoverer struct {
 	maxBodyBytes int64
 }
 
-// SetProxy 把生效代理注入发现器：direct 直连、custom 使用固定 URL、auto 走
-// 环境变量。nil 等价 auto。调用方（Manager）串行执行后台发现和显式刷新。
-func (d *HTTPModelDiscoverer) SetProxy(proxy *model.ProxyConfig) {
+// WithProxy 返回使用指定代理的发现器副本：direct 直连、custom 使用固定 URL、
+// auto 走环境变量。nil 等价 auto。原发现器不变，因此可并发用于多个 provider。
+func (d *HTTPModelDiscoverer) WithProxy(proxy *model.ProxyConfig) ModelDiscoverer {
 	if d == nil || d.client == nil {
-		return
+		return d
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	switch model.NormalizeProxyMode(proxyMode(proxy)) {
@@ -53,7 +53,9 @@ func (d *HTTPModelDiscoverer) SetProxy(proxy *model.ProxyConfig) {
 	default:
 		transport.Proxy = http.ProxyFromEnvironment
 	}
-	d.client.Transport = transport
+	client := *d.client
+	client.Transport = transport
+	return &HTTPModelDiscoverer{client: &client, maxBodyBytes: d.maxBodyBytes}
 }
 
 func proxyMode(proxy *model.ProxyConfig) model.ProxyMode {

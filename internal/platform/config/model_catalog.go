@@ -18,6 +18,9 @@ type CatalogStats struct {
 	Discovered int
 	Filtered   int
 	Merged     int
+	// Stale counts manual models hidden because live discovery no longer
+	// lists them.
+	Stale int
 }
 
 type modelIdentity struct {
@@ -25,7 +28,7 @@ type modelIdentity struct {
 	name       string
 }
 
-func buildEffectiveCatalog(document Document, discovered map[string][]DiscoveredModel) (map[string]CatalogModel, CatalogStats) {
+func buildEffectiveCatalog(document Document, discovered map[string][]DiscoveredModel, activeID string) (map[string]CatalogModel, CatalogStats) {
 	catalog := make(map[string]CatalogModel, len(document.Models))
 	occupied := make(map[string]CatalogModel, len(document.Models))
 	configuredIdentities := make(map[modelIdentity]struct{}, len(document.Models))
@@ -41,25 +44,48 @@ func buildEffectiveCatalog(document Document, discovered map[string][]Discovered
 	// hand-written model list. Manual models then serve only as an offline
 	// fallback when discovery has never produced a result.
 	replaceMode := make(map[string]bool)
+	// upstream holds the names a provider's live discovery returned. A manual
+	// model whose provider has a live result but is missing from it has been
+	// retired upstream and is hidden, except for the active model.
+	upstream := make(map[string]map[string]bool)
 	for providerID, provider := range document.Providers {
 		resolved := mergePreset(providerID, provider)
 		if resolved.Discovery == nil || resolved.Discovery.Enabled == nil || !*resolved.Discovery.Enabled {
 			continue
 		}
-		if resolved.Discovery.Mode == DiscoveryModeReplace && len(discovered[providerID]) > 0 {
-			replaceMode[strings.TrimSpace(providerID)] = true
+		if len(discovered[providerID]) == 0 {
+			continue
 		}
+		normalizedProviderID := strings.TrimSpace(providerID)
+		if resolved.Discovery.Mode == DiscoveryModeReplace {
+			replaceMode[normalizedProviderID] = true
+		}
+		names := make(map[string]bool, len(discovered[providerID]))
+		for _, candidate := range discovered[providerID] {
+			names[strings.TrimSpace(candidate.Name)] = true
+		}
+		upstream[normalizedProviderID] = names
 	}
 
+	stats := CatalogStats{}
 	for _, id := range manualIDs {
 		configured := cloneModel(document.Models[id])
 		identity := identityForModel(configured)
 		configuredIdentities[identity] = struct{}{}
 		manualModels[identity] = configured
-		if replaceMode[strings.TrimSpace(configured.Provider)] {
+		providerID := strings.TrimSpace(configured.Provider)
+		stale := false
+		if names, live := upstream[providerID]; live && !names[identity.name] {
+			if id != activeID {
+				stats.Stale++
+				continue
+			}
+			stale = true
+		}
+		if replaceMode[providerID] && !stale {
 			continue
 		}
-		item := CatalogModel{ID: id, Model: configured, Source: ModelSourceConfigured}
+		item := CatalogModel{ID: id, Model: configured, Source: ModelSourceConfigured, Stale: stale}
 		catalog[id] = item
 		occupied[id] = item
 	}
@@ -70,7 +96,6 @@ func buildEffectiveCatalog(document Document, discovered map[string][]Discovered
 	}
 	sort.Strings(providerIDs)
 
-	stats := CatalogStats{}
 	for _, providerID := range providerIDs {
 		resolved := mergePreset(providerID, document.Providers[providerID])
 		if resolved.Discovery == nil || resolved.Discovery.Enabled == nil || !*resolved.Discovery.Enabled {

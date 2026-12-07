@@ -10,18 +10,18 @@ import (
 )
 
 type Paths struct {
-	Home                string
-	GlobalConfig        string
-	Settings            string
-	MCP                 string
-	Skills              string
-	Schemas             string
-	Schema              string
-	ModelDiscoveryCache string
-	LegacyAssetsHome    string
-	LegacyV2Home        string
-	WorkspaceRoot       string
-	WorkspaceConfig     string
+	Home             string
+	GlobalConfig     string
+	Settings         string
+	ModelRecents     string
+	MCP              string
+	Skills           string
+	Schemas          string
+	Schema           string
+	LegacyAssetsHome string
+	LegacyV2Home     string
+	WorkspaceRoot    string
+	WorkspaceConfig  string
 }
 
 // PathOptions makes path behavior deterministic in tests without mutating
@@ -81,16 +81,16 @@ func ResolvePaths(options PathOptions) (Paths, error) {
 	}
 
 	paths := Paths{
-		Home:                root,
-		GlobalConfig:        filepath.Join(root, "config.jsonc"),
-		Settings:            filepath.Join(root, "settings.json"),
-		MCP:                 filepath.Join(root, "mcp.toml"),
-		Skills:              filepath.Join(root, "skills"),
-		Schemas:             filepath.Join(root, "schemas"),
-		Schema:              filepath.Join(root, "schemas", "config-v2.schema.json"),
-		ModelDiscoveryCache: filepath.Join(root, "model-discovery-cache.json"),
-		LegacyAssetsHome:    filepath.Join(userHome, ".paw"),
-		LegacyV2Home:        legacyV2Home,
+		Home:             root,
+		GlobalConfig:     filepath.Join(root, "config.jsonc"),
+		Settings:         filepath.Join(root, "settings.json"),
+		ModelRecents:     filepath.Join(root, "model-recents.json"),
+		MCP:              filepath.Join(root, "mcp.toml"),
+		Skills:           filepath.Join(root, "skills"),
+		Schemas:          filepath.Join(root, "schemas"),
+		Schema:           filepath.Join(root, "schemas", "config-v2.schema.json"),
+		LegacyAssetsHome: filepath.Join(userHome, ".paw"),
+		LegacyV2Home:     legacyV2Home,
 	}
 	if work := options.WorkspaceRoot; work != "" {
 		work, err = filepath.Abs(work)

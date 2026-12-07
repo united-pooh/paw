@@ -149,6 +149,12 @@ func (c *Controller) ActivateCatalogSelection(selection CatalogSelection) error 
 	}
 	c.applyMu.Lock()
 	updated, notify, err := c.activateCatalogSelectionLocked(context.Background(), selection)
+	if err == nil {
+		// Remembering the choice only steers the /model preselection; the
+		// activation itself has already been committed, so a failed write
+		// must not turn it into an error.
+		_ = recordModelRecent(c.manager.paths.ModelRecents, selection.ProviderKey, selection.ID)
+	}
 	c.applyMu.Unlock()
 	if err != nil {
 		return err
@@ -157,6 +163,19 @@ func (c *Controller) ActivateCatalogSelection(selection CatalogSelection) error 
 		c.notify(updated)
 	}
 	return nil
+}
+
+// LastModelForProvider returns the catalog ID last activated under provider,
+// or "" when none was recorded.
+func (c *Controller) LastModelForProvider(provider string) string {
+	if c == nil || c.manager == nil {
+		return ""
+	}
+	recents, err := readModelRecents(c.manager.paths.ModelRecents)
+	if err != nil {
+		return ""
+	}
+	return recents[provider]
 }
 
 func (c *Controller) activateCatalogSelectionLocked(ctx context.Context, selection CatalogSelection) (Snapshot, bool, error) {
