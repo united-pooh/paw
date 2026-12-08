@@ -76,6 +76,44 @@ func TestManagerStartsDiscoversPaginatedCapabilitiesAndCalls(t *testing.T) {
 	}
 }
 
+func TestManagerOmitsVirtualToolsForMissingCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  string
+	}{
+		{name: "undeclared", env: "GO_WANT_MCP_MANAGER_TOOLS_ONLY"},
+		{name: "declared but empty", env: "GO_WANT_MCP_MANAGER_EMPTY_EXTRAS"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := Start(context.Background(), Config{Servers: map[string]ServerConfig{
+				"lean": {
+					Name: "lean", Command: os.Args[0], Args: []string{"-test.run=TestMCPManagerHelper"},
+					WorkDir: t.TempDir(), Enabled: true,
+					Env: map[string]string{"GO_WANT_MCP_MANAGER_HELPER": "1", tc.env: "1"},
+				},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = manager.Close(context.Background()) })
+			waitReady(t, manager)
+			snapshot := manager.Snapshot()
+			if len(snapshot.Tools) != 2 {
+				names := make([]string, 0, len(snapshot.Tools))
+				for _, tool := range snapshot.Tools {
+					names = append(names, tool.Name)
+				}
+				t.Fatalf("tools=%v, want only the 2 real MCP tools", names)
+			}
+			for _, suffix := range []string{"list_resources", "list_resource_templates", "read_resource", "list_prompts", "get_prompt"} {
+				if snapshotHasTool(snapshot, "lean__"+suffix) {
+					t.Fatalf("virtual tool %s exposed without backing capability", suffix)
+				}
+			}
+		})
+	}
+}
+
 func TestManagerBlocksSensitiveMCPToolsWithoutHidingOthers(t *testing.T) {
 	manager, err := Start(context.Background(), Config{
 		Servers: map[string]ServerConfig{
@@ -423,6 +461,9 @@ func managerHelperResult(method string, params json.RawMessage) (json.RawMessage
 		if os.Getenv("GO_WANT_MCP_MANAGER_SLOW") == "1" {
 			time.Sleep(2 * time.Second)
 		}
+		if os.Getenv("GO_WANT_MCP_MANAGER_TOOLS_ONLY") == "1" {
+			return json.RawMessage(`{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"helper","version":"1"}}`), nil
+		}
 		return json.RawMessage(`{"protocolVersion":"2025-06-18","capabilities":{"tools":{},"resources":{},"prompts":{}},"serverInfo":{"name":"helper","version":"1"}}`), nil
 	case "tools/list":
 		if os.Getenv("GO_WANT_MCP_MANAGER_SENSITIVE") == "1" {
@@ -437,6 +478,9 @@ func managerHelperResult(method string, params json.RawMessage) (json.RawMessage
 		}
 		return json.RawMessage(`{"tools":[{"name":"explore","description":"Explore","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}],"nextCursor":"page-2"}`), nil
 	case "resources/list":
+		if os.Getenv("GO_WANT_MCP_MANAGER_EMPTY_EXTRAS") == "1" {
+			return json.RawMessage(`{"resources":[]}`), nil
+		}
 		var page struct {
 			Cursor string `json:"cursor"`
 		}
@@ -446,8 +490,14 @@ func managerHelperResult(method string, params json.RawMessage) (json.RawMessage
 		}
 		return json.RawMessage(`{"resources":[{"uri":"file://main.go","name":"main"}],"nextCursor":"resource-2"}`), nil
 	case "resources/templates/list":
+		if os.Getenv("GO_WANT_MCP_MANAGER_EMPTY_EXTRAS") == "1" {
+			return json.RawMessage(`{"resourceTemplates":[]}`), nil
+		}
 		return json.RawMessage(`{"resourceTemplates":[{"uriTemplate":"file:///{path}","name":"files"}]}`), nil
 	case "prompts/list":
+		if os.Getenv("GO_WANT_MCP_MANAGER_EMPTY_EXTRAS") == "1" {
+			return json.RawMessage(`{"prompts":[]}`), nil
+		}
 		var page struct {
 			Cursor string `json:"cursor"`
 		}

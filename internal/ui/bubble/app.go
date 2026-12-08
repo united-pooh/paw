@@ -140,6 +140,9 @@ func (m appModel) Init() tea.Cmd {
 	if m.worktreeCWD != "" {
 		cmds = append(cmds, worktreeRefreshCmd(m.ctx, m.worktreeCWD, m.worktreeReader))
 	}
+	if m.mcpController != nil {
+		cmds = append(cmds, mcpStartupReportCmd(m.ctx, m.mcpController))
+	}
 	return tea.Batch(cmds...)
 }
 
@@ -150,6 +153,11 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.applyPendingConfigChangeWhenIdle()
 
 	switch msg := msg.(type) {
+	case mcpStartupReportMsg:
+		if notice := mcpStartupFailureNotice(msg.statuses); notice != "" {
+			m.addEntry(transcriptEntry{kind: entryError, title: "mcp", body: notice})
+		}
+		return m, nil
 	case systemThemeTickMsg:
 		if m.theme.ID == theme.DefaultAuto {
 			return m, detectSystemThemeCmd(m.ctx)

@@ -344,7 +344,7 @@ func discoverCapabilities(ctx context.Context, serverName string, session RPCSes
 			return nil, capabilityCounts{}, err
 		}
 	}
-	tools = append(tools, virtualCapabilities(serverName)...)
+	tools = append(tools, virtualCapabilities(serverName, len(resources), len(templates), len(prompts))...)
 	if err := validateUniqueTools(tools); err != nil {
 		return nil, capabilityCounts{}, err
 	}
@@ -450,14 +450,27 @@ func callPage(ctx context.Context, session RPCSession, method, cursor string, re
 	return session.Call(ctx, method, params, result)
 }
 
-func virtualCapabilities(serverName string) []ToolSpec {
-	return []ToolSpec{
-		virtualTool(serverName, "list_resources", "List resources exposed by this MCP server.", KindListResources, "resources/list", `{"type":"object","properties":{},"required":[],"additionalProperties":false}`),
-		virtualTool(serverName, "list_resource_templates", "List resource templates exposed by this MCP server.", KindListTemplates, "resources/templates/list", `{"type":"object","properties":{},"required":[],"additionalProperties":false}`),
-		virtualTool(serverName, "read_resource", "Read a resource URI exposed by this MCP server.", KindReadResource, "resources/read", `{"type":"object","properties":{"uri":{"type":"string"}},"required":["uri"]}`),
-		virtualTool(serverName, "list_prompts", "List prompts exposed by this MCP server.", KindListPrompts, "prompts/list", `{"type":"object","properties":{},"required":[],"additionalProperties":false}`),
-		virtualTool(serverName, "get_prompt", "Get a rendered prompt from this MCP server.", KindGetPrompt, "prompts/get", `{"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"object"}},"required":["name"]}`),
+// virtualCapabilities exposes resource and prompt helpers only for servers
+// that actually publish such items; empty helpers cost tool-definition tokens
+// on every request without giving the model anything to call.
+func virtualCapabilities(serverName string, resources, templates, prompts int) []ToolSpec {
+	var tools []ToolSpec
+	if resources > 0 {
+		tools = append(tools, virtualTool(serverName, "list_resources", "List resources exposed by this MCP server.", KindListResources, "resources/list", `{"type":"object","properties":{},"required":[],"additionalProperties":false}`))
 	}
+	if templates > 0 {
+		tools = append(tools, virtualTool(serverName, "list_resource_templates", "List resource templates exposed by this MCP server.", KindListTemplates, "resources/templates/list", `{"type":"object","properties":{},"required":[],"additionalProperties":false}`))
+	}
+	if resources > 0 || templates > 0 {
+		tools = append(tools, virtualTool(serverName, "read_resource", "Read a resource URI exposed by this MCP server.", KindReadResource, "resources/read", `{"type":"object","properties":{"uri":{"type":"string"}},"required":["uri"]}`))
+	}
+	if prompts > 0 {
+		tools = append(tools,
+			virtualTool(serverName, "list_prompts", "List prompts exposed by this MCP server.", KindListPrompts, "prompts/list", `{"type":"object","properties":{},"required":[],"additionalProperties":false}`),
+			virtualTool(serverName, "get_prompt", "Get a rendered prompt from this MCP server.", KindGetPrompt, "prompts/get", `{"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"object"}},"required":["name"]}`),
+		)
+	}
+	return tools
 }
 
 func virtualTool(serverName, suffix, description string, kind CapabilityKind, method, schema string) ToolSpec {
