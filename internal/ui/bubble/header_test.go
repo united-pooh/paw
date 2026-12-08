@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	modelcfg "paw/internal/capability/model"
 )
 
 func TestRenderHeaderExactWidth(t *testing.T) {
@@ -107,6 +109,33 @@ func TestFormatTurnTimerBoundaries(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if got := formatTurnTimer(started, started.Add(test.elapsed)); got != test.want {
 				t.Fatalf("formatTurnTimer() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestHeaderShowsEffectiveReasoning(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body modelcfg.RequestBody
+		want string
+	}{
+		{name: "unset", body: nil, want: "推理 默认"},
+		{name: "flat", body: modelcfg.RequestBody{"reasoning_effort": "max"}, want: "推理 max"},
+		{name: "legacy nested", body: modelcfg.RequestBody{"reasoning": map[string]any{"effort": "high"}}, want: "推理 high"},
+		{name: "thinking off", body: modelcfg.RequestBody{"reasoning_effort": "max", "thinking": map[string]any{"type": "disabled"}}, want: "推理 关"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := newTestModel(&fakeRunner{})
+			controller := model.modelConfig.(*fakeModelConfigController)
+			controller.current.ModelExtraBody = map[string]modelcfg.RequestBody{controller.current.Model: tc.body}
+			snapshot := model.collectHeaderData(time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC))
+			if snapshot.reasoningLabel != tc.want {
+				t.Fatalf("reasoningLabel = %q, want %q", snapshot.reasoningLabel, tc.want)
+			}
+			line := renderHeader(snapshot, 80)
+			if !strings.Contains(line, tc.want) {
+				t.Fatalf("header %q does not show %q", line, tc.want)
 			}
 		})
 	}

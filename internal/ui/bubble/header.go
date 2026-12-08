@@ -19,9 +19,10 @@ import (
 // headerSnapshot 是 header 渲染所需的全部数据。字段已 sanitize，渲染层不再
 // 触碰数据源。
 type headerSnapshot struct {
-	modelLabel  string
-	statusLabel string
-	now         time.Time
+	modelLabel     string
+	reasoningLabel string
+	statusLabel    string
+	now            time.Time
 }
 
 // headerFieldSeparator 是字段间的分隔符，占 3 个 cell。
@@ -38,8 +39,11 @@ func renderHeader(s headerSnapshot, width int) string {
 	modelBudget := clampInt(width/3, 6, 28)
 	model := truncateStyledCellLine(s.modelLabel, modelBudget)
 	// 工作状态不再占用 header（底部 ⚒ 状态行是唯一活动指示）；
-	// header 只剩模型与挂钟。
+	// header 只剩模型、推理档位与挂钟。
 	left := model
+	if reasoning := strings.TrimSpace(s.reasoningLabel); reasoning != "" {
+		left += headerFieldSeparator + reasoning
+	}
 	if status := strings.TrimSpace(s.statusLabel); status != "" {
 		left += headerFieldSeparator + status
 	}
@@ -78,9 +82,10 @@ func (m appModel) collectHeaderData(now time.Time) headerSnapshot {
 		label = "model"
 	}
 	return headerSnapshot{
-		modelLabel:  label,
-		statusLabel: "",
-		now:         now,
+		modelLabel:     label,
+		reasoningLabel: headerReasoningLabel(cfg),
+		statusLabel:    "",
+		now:            now,
 	}
 }
 
@@ -103,6 +108,9 @@ func renderHeaderCompact(s headerSnapshot, width int) string {
 	modelBudget := clampInt(width/3, 6, 28)
 	model := truncateStyledCellLine(s.modelLabel, modelBudget)
 	left := model
+	if reasoning := strings.TrimSpace(s.reasoningLabel); reasoning != "" {
+		left += headerFieldSeparator + reasoning
+	}
 	if status := strings.TrimSpace(s.statusLabel); status != "" {
 		left += headerFieldSeparator + status
 	}
@@ -142,6 +150,9 @@ func (m appModel) renderTopLine(layout tuiLayout) string {
 	}
 	snapshot := m.collectHeaderData(now)
 	model := headerModelStyle.Render(glyphModel + " " + truncateStyledCellLine(snapshot.modelLabel, clampInt(layout.frameWidth/3, 6, 28)))
+	if reasoning := strings.TrimSpace(snapshot.reasoningLabel); reasoning != "" {
+		model += contextFreeStyle.Render(headerFieldSeparator + reasoning)
+	}
 	clock := contextFreeStyle.Render(snapshot.now.Format("15:04"))
 	if docked {
 		separator := lipgloss.NewStyle().Foreground(lipgloss.Color(colorManager.Hex(colorMarkdownQuoteBorder))).Render("│")

@@ -835,14 +835,11 @@ func (m *appModel) advanceGeneralModelParameter(key string) {
 		state.err = "当前模型不存在，无法修改推理设置"
 		return
 	}
-	if activeModel.Parameters == nil {
-		activeModel.Parameters = map[string]any{}
-	}
 	switch key {
 	case configGeneralThinkingKey:
-		activeModel.Parameters["thinking"] = nextThinkingConfig(activeModel.Parameters)
+		activeModel.Parameters = nextThinkingParameters(activeModel.Parameters)
 	case configGeneralReasoningEffortKey:
-		activeModel.Parameters["reasoning_effort"] = nextReasoningEffort(activeModel.Parameters)
+		activeModel.Parameters = nextReasoningEffortParameters(activeModel.Parameters)
 	default:
 		return
 	}

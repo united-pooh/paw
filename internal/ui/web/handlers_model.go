@@ -28,25 +28,10 @@ type modelOptionsResponse struct {
 	EffortOptions []string      `json:"effort_options"`
 }
 
-// effortChoices 是推理强度的可选档位（与 TUI 循环档位对齐）；"default" 表示
-// 不显式设置，写回配置时移除 parameters.reasoning_effort。
-var effortChoices = []string{"default", "low", "medium", "high", "xhigh", "max"}
+var effortChoices = configv2.ReasoningEffortChoices
 
-// modelEffort 读取模型生效参数中的推理强度。规范存储是扁平键 reasoning_effort
-// （与 TUI、模型运行时一致）；嵌套 reasoning.effort 仅为旧版 Web UI 写入的兼容
-// 回读。未设置返回 ""。
 func modelEffort(model configv2.Model) string {
-	if effort, ok := model.Parameters["reasoning_effort"].(string); ok {
-		if normalized := strings.ToLower(strings.TrimSpace(effort)); normalized != "" {
-			return normalized
-		}
-	}
-	reasoning, ok := model.Parameters["reasoning"].(map[string]any)
-	if !ok {
-		return ""
-	}
-	effort, _ := reasoning["effort"].(string)
-	return strings.ToLower(strings.TrimSpace(effort))
+	return configv2.ModelReasoningEffort(model.Parameters)
 }
 
 func isValidEffort(effort string) bool {
@@ -155,42 +140,12 @@ func applyEffort(request *http.Request, controller *configv2.Controller, modelID
 			return errModelNotFound(targetID)
 		}
 		updated := item.Model
-		updated.Parameters = applyEffortToParameters(updated.Parameters, effort)
+		updated.Parameters = configv2.WithReasoningEffort(updated.Parameters, effort)
 		if _, lastErr = controller.UpdateConfig(request.Context(), snapshot.Revision, []configv2.Operation{configv2.UpsertModel(targetID, updated)}); lastErr == nil {
 			return nil
 		}
 	}
 	return lastErr
-}
-
-// applyEffortToParameters 返回写入目标推理强度后的参数副本。规范键是扁平的
-// reasoning_effort（与 TUI、模型运行时一致）；"default" 移除该键。旧版 Web UI
-// 写入的嵌套 reasoning.effort 会在请求组装时遮蔽扁平键，因此任何一次调整都
-// 顺手清理它（reasoning 对象清空后整体移除）。
-func applyEffortToParameters(parameters map[string]any, effort string) map[string]any {
-	next := make(map[string]any, len(parameters)+1)
-	for key, value := range parameters {
-		next[key] = value
-	}
-	if reasoning, ok := next["reasoning"].(map[string]any); ok {
-		cleaned := make(map[string]any, len(reasoning))
-		for key, value := range reasoning {
-			if key != "effort" {
-				cleaned[key] = value
-			}
-		}
-		if len(cleaned) == 0 {
-			delete(next, "reasoning")
-		} else {
-			next["reasoning"] = cleaned
-		}
-	}
-	if effort == "default" {
-		delete(next, "reasoning_effort")
-	} else {
-		next["reasoning_effort"] = effort
-	}
-	return next
 }
 
 type errModelNotFound string

@@ -1686,23 +1686,28 @@ func cycleOptionalBool(value *bool) *bool {
 	return nil
 }
 
-func nextThinkingConfig(parameters map[string]any) map[string]any {
-	current := "enabled"
-	if thinking, ok := parameters["thinking"].(map[string]any); ok {
-		if value, ok := thinking["type"].(string); ok && value == "disabled" {
-			current = "disabled"
-		}
+// nextThinkingParameters cycles thinking through 默认 → 开启 → 关闭 → 默认.
+// 默认 removes the key so the provider decides.
+func nextThinkingParameters(parameters map[string]any) map[string]any {
+	next := make(map[string]any, len(parameters)+1)
+	for key, value := range parameters {
+		next[key] = value
 	}
-	if current == "enabled" {
-		return map[string]any{"type": "disabled"}
+	switch thinkingLabel(parameters) {
+	case "默认":
+		next["thinking"] = map[string]any{"type": "enabled"}
+	case "开启":
+		next["thinking"] = map[string]any{"type": "disabled"}
+	default:
+		delete(next, "thinking")
 	}
-	return map[string]any{"type": "enabled"}
+	return next
 }
 
 func thinkingLabel(parameters map[string]any) string {
 	thinking, ok := parameters["thinking"].(map[string]any)
 	if !ok {
-		return "开启"
+		return "默认"
 	}
 	value, ok := thinking["type"].(string)
 	if !ok || value == "enabled" {
@@ -1714,25 +1719,29 @@ func thinkingLabel(parameters map[string]any) string {
 	return value
 }
 
-func nextReasoningEffort(parameters map[string]any) string {
-	const defaultEffort = "low"
-	const key = "reasoning_effort"
-	efforts := []string{"low", "medium", "high", "xhigh", "max"}
-	current, _ := parameters[key].(string)
-	for index, effort := range efforts {
-		if effort == current {
-			return efforts[(index+1)%len(efforts)]
+// nextReasoningEffortParameters advances to the next entry of
+// configv2.ReasoningEffortChoices, wrapping from max back to default.
+func nextReasoningEffortParameters(parameters map[string]any) map[string]any {
+	choices := configv2.ReasoningEffortChoices
+	current := configv2.ModelReasoningEffort(parameters)
+	if current == "" {
+		current = "default"
+	}
+	next := choices[1]
+	for index, choice := range choices {
+		if choice == current {
+			next = choices[(index+1)%len(choices)]
+			break
 		}
 	}
-	return defaultEffort
+	return configv2.WithReasoningEffort(parameters, next)
 }
 
 func reasoningEffortLabel(parameters map[string]any) string {
-	value, ok := parameters["reasoning_effort"].(string)
-	if !ok || strings.TrimSpace(value) == "" {
-		return "未设置"
+	if effort := configv2.ModelReasoningEffort(parameters); effort != "" {
+		return effort
 	}
-	return value
+	return "默认"
 }
 
 func optionalBoolLabel(value *bool) string {

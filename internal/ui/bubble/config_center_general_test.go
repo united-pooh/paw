@@ -257,19 +257,31 @@ func TestConfigCenterGeneralYoloPersistsToJSONCAndHotApplies(t *testing.T) {
 func TestConfigCenterGeneralReasoningControlsUpdateCurrentModel(t *testing.T) {
 	model, settingsController, _ := openGeneralCenter(t)
 
-	model.configCenter.selected = generalFieldIndex(t, model, configGeneralThinkingKey)
-	model = press(model, tea.KeyMsg{Type: tea.KeyEnter})
 	configured := model.configCenterController.Snapshot().Document.Models["local/one"]
-	if got := thinkingLabel(configured.Parameters); got != "关闭" {
-		t.Fatalf("thinking=%q parameters=%#v", got, configured.Parameters)
+	if got := thinkingLabel(configured.Parameters); got != "默认" {
+		t.Fatalf("unset thinking=%q, want 默认 parameters=%#v", got, configured.Parameters)
+	}
+	model.configCenter.selected = generalFieldIndex(t, model, configGeneralThinkingKey)
+	for _, want := range []string{"开启", "关闭", "默认", "开启"} {
+		model = press(model, tea.KeyMsg{Type: tea.KeyEnter})
+		configured = model.configCenterController.Snapshot().Document.Models["local/one"]
+		if got := thinkingLabel(configured.Parameters); got != want {
+			t.Fatalf("thinking=%q, want %q parameters=%#v", got, want, configured.Parameters)
+		}
+		if _, present := configured.Parameters["thinking"]; present == (want == "默认") {
+			t.Fatalf("thinking key presence wrong for %q: parameters=%#v", want, configured.Parameters)
+		}
 	}
 
 	model.configCenter.selected = generalFieldIndex(t, model, configGeneralReasoningEffortKey)
-	for _, want := range []string{"low", "medium", "high", "xhigh", "max", "low"} {
+	for _, want := range []string{"low", "medium", "high", "xhigh", "max", "默认", "low"} {
 		model = press(model, tea.KeyMsg{Type: tea.KeyEnter})
 		configured = model.configCenterController.Snapshot().Document.Models["local/one"]
 		if got := reasoningEffortLabel(configured.Parameters); got != want {
 			t.Fatalf("reasoning effort=%q, want %q parameters=%#v", got, want, configured.Parameters)
+		}
+		if _, present := configured.Parameters["reasoning_effort"]; present == (want == "默认") {
+			t.Fatalf("reasoning_effort key presence wrong for %q: parameters=%#v", want, configured.Parameters)
 		}
 	}
 	if model.configCenter.page != configCenterGeneral {
