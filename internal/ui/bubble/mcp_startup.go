@@ -2,7 +2,6 @@ package bubble
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -36,21 +35,17 @@ func mcpStartupReportCmd(ctx context.Context, controller MCPStatusController) te
 	}
 }
 
+// mcpStartupFailureNotice names the failed servers on one line; the error
+// details stay in /mcp so the transcript is not flooded with paths.
 func mcpStartupFailureNotice(statuses []coremcp.ServerStatus) string {
-	var lines []string
+	var names []string
 	for _, status := range statuses {
-		if status.State != "unavailable" {
-			continue
+		if status.State == "unavailable" {
+			names = append(names, status.Name)
 		}
-		line := "  " + status.Name
-		if detail := strings.TrimSpace(status.LastError); detail != "" {
-			line += ": " + detail
-		}
-		lines = append(lines, line)
 	}
-	if len(lines) == 0 {
+	if len(names) == 0 {
 		return ""
 	}
-	header := fmt.Sprintf("%d 个 MCP 服务器启动失败，它们的工具本次不可用（/mcp 查看详情）：", len(lines))
-	return header + "\n" + strings.Join(lines, "\n")
+	return "MCP 服务器 " + strings.Join(names, "、") + " 启动失败，工具本次不可用（/mcp 查看详情）"
 }

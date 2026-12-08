@@ -35,8 +35,11 @@ func TestMCPStartupReportSurfacesUnavailableServers(t *testing.T) {
 	if notice == nil {
 		t.Fatalf("no MCP startup notice in transcript: %#v", got.transcript)
 	}
-	if !strings.Contains(notice.body, "quant-mcp") || !strings.Contains(notice.body, "no such file") || !strings.Contains(notice.body, "/mcp") {
+	if !strings.Contains(notice.body, "quant-mcp") || !strings.Contains(notice.body, "/mcp") {
 		t.Fatalf("notice body = %q", notice.body)
+	}
+	if strings.Contains(notice.body, "\n") || strings.Contains(notice.body, "no such file") {
+		t.Fatalf("notice should be one line without error details: %q", notice.body)
 	}
 	if strings.Contains(notice.body, "codegraph") || strings.Contains(notice.body, "jina") {
 		t.Fatalf("healthy or disabled servers leaked into notice: %q", notice.body)
