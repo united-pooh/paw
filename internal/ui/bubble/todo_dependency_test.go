@@ -129,3 +129,24 @@ func TestTodoDependencyUpdateSelectsTodoWithoutStealingInput(t *testing.T) {
 		t.Fatal("reordered dependencies stole summary selection")
 	}
 }
+
+func TestTodoCompletedMarkIsCheckedBoxWithoutReverseVideo(t *testing.T) {
+	snapshot := dependencyTodo(t, `[]`)
+	var done todo.Item
+	for _, item := range snapshot.Items {
+		if item.Status == todo.StatusCompleted {
+			done = item
+		}
+	}
+	rows := renderTodoTreeItem(snapshot, done, 40, "", "")
+	if len(rows) == 0 {
+		t.Fatal("completed todo rendered no rows")
+	}
+	plain := ansi.Strip(rows[0].text)
+	if !strings.Contains(plain, "☑ 调查完成") {
+		t.Fatalf("completed todo = %q, want ☑ marker", plain)
+	}
+	if strings.Contains(rows[0].text, "\x1b[7m") || strings.Contains(rows[0].text, ";7m") || strings.Contains(rows[0].text, ";7;") {
+		t.Fatalf("completed marker still uses reverse video: %q", rows[0].text)
+	}
+}

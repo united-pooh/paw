@@ -115,7 +115,7 @@ func renderTodoTreeItem(snapshot todo.Snapshot, item todo.Item, width int, branc
 	style, icon := todoPendingStyle, "☐"
 	switch item.Status {
 	case todo.StatusCompleted:
-		style, icon = todoCompletedStyle, "✓"
+		style, icon = todoCompletedStyle, "☑"
 	case todo.StatusInProgress:
 		style = todoInProgressStyle
 	}
@@ -124,9 +124,6 @@ func renderTodoTreeItem(snapshot todo.Snapshot, item todo.Item, width int, branc
 		icon = "⊘"
 	}
 	mark := style.Render(icon)
-	if item.Status == todo.StatusCompleted {
-		mark = style.Copy().Reverse(true).Render(icon)
-	}
 	content := truncateStyledCellLine(todoTreeLabel(item.Content), maxInt(1, width-terminalCellWidth(branch)-terminalCellWidth(icon)-1))
 	content = style.Copy().Strikethrough(item.Status == todo.StatusCompleted).Render(content)
 	rows := []todoTreeRow{{text: fitStyledCellLine(todoPendingStyle.Render(branch)+mark+" "+content, width)}}
