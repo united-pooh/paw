@@ -147,6 +147,7 @@ func (m appModel) Init() tea.Cmd {
 func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	m.syncTokenMonitorSession()
+	m.applyPendingConfigChangeWhenIdle()
 
 	switch msg := msg.(type) {
 	case systemThemeTickMsg:

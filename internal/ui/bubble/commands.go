@@ -174,6 +174,7 @@ func (m *appModel) startNextQueuedTurn() tea.Cmd {
 	if m == nil || !m.queryGuard.CanStartQueued() || m.ctx.Err() != nil {
 		return nil
 	}
+	m.applyPendingConfigChangeWhenIdle()
 	item, ok := m.chatQueue.DequeueDraft()
 	if !ok {
 		return nil

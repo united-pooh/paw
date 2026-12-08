@@ -682,6 +682,10 @@ type appModel struct {
 	worktreeCWD                         string
 	worktree                            worktreeSnapshot
 	worktreeReader                      worktreeStatusReader
+
+	// pendingConfigChange holds a config change that would swap the active
+	// model mid-turn; it is applied once foreground work is idle.
+	pendingConfigChange *pendingConfigChange
 }
 
 type activityLayoutMode uint8

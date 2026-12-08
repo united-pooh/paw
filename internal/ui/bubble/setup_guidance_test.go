@@ -32,9 +32,9 @@ func TestConfigCenterExplainsWhatIsMissingWhenNotReady(t *testing.T) {
 func TestBusyCommandNoticeIsChinese(t *testing.T) {
 	app := newTestModel(&fakeRunner{})
 	app.running = true
-	app.handleCommand("/config")
+	app.handleCommand("/setting")
 	last := app.transcript[len(app.transcript)-1]
-	if !strings.Contains(last.body, "正在回复中") || !strings.Contains(last.body, "/config") {
+	if !strings.Contains(last.body, "正在回复中") || !strings.Contains(last.body, "/setting") {
 		t.Fatalf("busy notice = %q", last.body)
 	}
 }

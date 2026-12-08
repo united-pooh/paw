@@ -116,7 +116,7 @@ func NewCommandRegistry() *CommandRegistry {
 		Name:              "/config",
 		Description:       "open or inspect the configuration center",
 		ArgumentHint:      "[reload|status|path]",
-		AllowWhileRunning: false,
+		AllowWhileRunning: true,
 		Handler: func(m *appModel, invocation string) tea.Cmd {
 			m.handleConfigCommand(invocation)
 			return nil

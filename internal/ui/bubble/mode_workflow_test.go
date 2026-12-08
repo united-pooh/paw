@@ -225,7 +225,7 @@ func TestPlanExecuteWhileTerminalRunningPreservesReadyPlan(t *testing.T) {
 
 func TestRunningModeRejectsSessionSwitchWithoutLosingDraft(t *testing.T) {
 	for _, mode := range []string{"goal", "plan", "chat-with-goal", "chat-with-plan"} {
-		for _, command := range []string{"/resume", "/new", "/clear", "/fork", "/compact", "/model", "/config", "/setting"} {
+		for _, command := range []string{"/resume", "/new", "/clear", "/fork", "/compact", "/model", "/setting"} {
 			t.Run(mode+command, func(t *testing.T) {
 				m := newTestModel(&fakeRunner{})
 				m.goalMode, m.goalWorking = mode == "goal", strings.HasSuffix(mode, "goal")

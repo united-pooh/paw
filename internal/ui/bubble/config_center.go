@@ -1206,6 +1206,17 @@ func (m *appModel) applyConfigOperations(operations ...configv2.Operation) {
 			break
 		}
 	}
+	if m.configChangesMustWait() {
+		prospective, err := m.configCenterController.PreviewUpdate(context.Background(), state.revision, operations)
+		if err != nil {
+			state.err = err.Error()
+			return
+		}
+		if activeModelIdentity(prospective) != activeModelIdentity(m.configCenterController.Snapshot()) {
+			m.deferConfigChange(&pendingConfigChange{operations: operations, target: prospective.ActiveModelID})
+			return
+		}
+	}
 	snapshot, err := m.configCenterController.UpdateConfig(context.Background(), state.revision, operations)
 	if err != nil {
 		state.err = err.Error()
@@ -1232,6 +1243,10 @@ func (m *appModel) applyConfigOperations(operations ...configv2.Operation) {
 func (m *appModel) activateConfigCenterCatalogSelection(selection configv2.CatalogSelection) {
 	state := m.configCenter
 	if state == nil {
+		return
+	}
+	if m.configChangesMustWait() && selection.ID != m.configCenterController.Snapshot().ActiveModelID {
+		m.deferConfigChange(&pendingConfigChange{selection: &selection, target: selection.ID})
 		return
 	}
 	if err := m.configCenterController.ActivateCatalogSelection(selection); err != nil {

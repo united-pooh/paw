@@ -263,6 +263,15 @@ func (c *Controller) UpdateConfig(ctx context.Context, revision uint64, operatio
 	return snapshot, nil
 }
 
+// PreviewUpdate returns the Snapshot that operations would produce without
+// committing them or touching the runtime.
+func (c *Controller) PreviewUpdate(ctx context.Context, revision uint64, operations []Operation) (Snapshot, error) {
+	if c == nil || c.manager == nil {
+		return Snapshot{}, fmt.Errorf("configuration manager is unavailable")
+	}
+	return c.manager.PreviewUpdate(ctx, revision, operations)
+}
+
 // commitOperationsLocked preflights a prospective Snapshot, applies it to the
 // runtime, and only then commits the same operations at the same revision. The
 // caller must hold applyMu so subscription delivery cannot interleave. If the
