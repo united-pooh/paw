@@ -75,3 +75,6 @@ memory.md
 .agent/
 skills/
 skills-lock.json
+
+# 检索实验运行结果，运行时产物
+/data/
