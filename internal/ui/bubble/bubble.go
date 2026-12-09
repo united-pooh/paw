@@ -326,6 +326,8 @@ func (u *UI) Run(ctx context.Context, runner Runner, sessionID string) error {
 
 	anchor := newTerminalCursorAnchor()
 	appModel := newModel(ctx, runner, sessionID, controller, settingsController, taskController, sessionStore, anchor)
+	appModel.terminalColors = detectTerminalDefaultColors(os.Stdout)
+	appModel.applyCursorAnimation()
 	appModel.configCenterController = configCenterController
 	if configCenterController != nil && configCenterController.ConfigPath() != "" {
 		appModel.skillRegistry = skill.NewRegistry([]string{filepath.Join(filepath.Dir(configCenterController.ConfigPath()), "skills")})

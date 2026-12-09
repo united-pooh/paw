@@ -15,6 +15,8 @@ const (
 	terminalCursorHide = "\x1b[?25l"
 	terminalSGRReset   = "\x1b[0m"
 	terminalOSCST      = "\x1b\\"
+	terminalSyncBegin  = "\x1b[?2026h"
+	terminalSyncEnd    = "\x1b[?2026l"
 )
 
 // terminalCursorPosition 描述一次重绘后真实终端光标应停留的位置。
@@ -49,14 +51,19 @@ type terminalCursorAnchor struct {
 	animation    terminalCursorAnimation
 	hasAnimation bool
 	visualWake   chan struct{}
+	positionWake chan struct{}
 }
 
 // newTerminalCursorAnchor 创建一个空的终端光标锚点容器。
 func newTerminalCursorAnchor() *terminalCursorAnchor {
-	return &terminalCursorAnchor{visualWake: make(chan struct{}, 1)}
+	return &terminalCursorAnchor{
+		visualWake:   make(chan struct{}, 1),
+		positionWake: make(chan struct{}, 1),
+	}
 }
 
-// set 保存下一次帧输出后需要应用的光标位置。
+// set 保存需要应用的光标位置。帧输出会顺带应用；只移动光标时 View 不变、
+// Bubble Tea 不会写帧，因此同时唤醒输出层自行应用。
 func (a *terminalCursorAnchor) set(position terminalCursorPosition) {
 	if a == nil {
 		return
@@ -65,6 +72,10 @@ func (a *terminalCursorAnchor) set(position terminalCursorPosition) {
 	a.pending = position
 	a.hasPending = true
 	a.mu.Unlock()
+	select {
+	case a.positionWake <- struct{}{}:
+	default:
+	}
 }
 
 // setVisual 发布只影响颜色和可见性的状态。通知是合并的，消费者总读取最新值。
@@ -100,6 +111,10 @@ func (a *terminalCursorAnchor) setAnimation(animation terminalCursorAnimation) {
 	background, backgroundOK := normalizeTerminalHexColor(animation.background)
 	bright, brightOK := normalizeTerminalHexColor(animation.bright)
 	if !backgroundOK || !brightOK {
+		a.mu.Lock()
+		a.animation = terminalCursorAnimation{}
+		a.hasAnimation = false
+		a.mu.Unlock()
 		return
 	}
 	a.mu.Lock()
@@ -161,7 +176,9 @@ type anchoredOutput struct {
 	last   terminalCursorPosition
 	visual terminalCursorVisual
 	moved  bool
+	framed bool
 	closed bool
+	now    func() time.Time
 	stop   chan struct{}
 	done   chan struct{}
 }
@@ -171,9 +188,15 @@ var _ io.ReadWriteCloser = (*anchoredOutput)(nil)
 
 // newAnchoredOutput 创建一个会在写入后应用光标锚点的输出包装器。
 func newAnchoredOutput(out *os.File, anchor *terminalCursorAnchor) *anchoredOutput {
+	return newAnchoredOutputWithClock(out, anchor, time.Now)
+}
+
+// newAnchoredOutputWithClock 允许测试固定呼吸时钟；时钟须在后台协程启动前注入。
+func newAnchoredOutputWithClock(out *os.File, anchor *terminalCursorAnchor, now func() time.Time) *anchoredOutput {
 	w := &anchoredOutput{
 		out:    out,
 		anchor: anchor,
+		now:    now,
 		stop:   make(chan struct{}),
 		done:   make(chan struct{}),
 	}
@@ -190,21 +213,19 @@ func (w *anchoredOutput) forwardVisualUpdates() {
 	defer ticker.Stop()
 	for {
 		select {
+		case <-w.anchor.positionWake:
+			_ = w.applyPendingPosition()
 		case <-w.anchor.visualWake:
-			visual, ok := w.anchor.currentVisual()
-			if ok {
+			if visual, ok := w.resolveVisual(w.now()); ok {
 				_ = w.applyVisualOnly(visual)
 			}
-		case <-ticker.C:
-			animation, ok := w.anchor.currentAnimation()
-			if !ok {
+		case now := <-ticker.C:
+			if _, ok := w.anchor.currentAnimation(); !ok {
 				continue
 			}
-			// 光标呼吸已退役：固定全亮，ticker 仍负责主题切换后的颜色刷新。
-			_ = w.applyVisualOnly(terminalCursorVisual{
-				color:   interpolateHexColor(animation.background, animation.bright, 1),
-				visible: true,
-			})
+			if visual, ok := w.resolveVisual(now); ok {
+				_ = w.applyVisualOnly(visual)
+			}
 		case <-w.stop:
 			return
 		}
@@ -251,44 +272,104 @@ func (w *anchoredOutput) Write(p []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	}
 
-	if w.moved {
-		if _, err := w.out.Write([]byte(restoreTerminalCursorInvariant(w.last) + terminalSGRReset)); err != nil {
-			return 0, err
-		}
-		w.moved = false
+	synced, err := w.leaveAnchorLocked()
+	if synced {
+		defer w.endSyncLocked()
+	}
+	if err != nil {
+		return 0, err
 	}
 
 	n, err := w.out.Write(p)
 	if err != nil {
 		return n, err
 	}
+	w.framed = true
 
-	if position, ok := w.anchor.consume(); ok {
-		if position.hidden {
-			if _, err := w.out.Write([]byte(terminalCursorHide + resetTerminalCursorColorSequence() + terminalSGRReset)); err != nil {
-				return n, err
-			}
-			w.last = terminalCursorPosition{}
-			w.visual = terminalCursorVisual{}
+	position, ok := w.anchor.consume()
+	if !ok {
+		// 输出层可能已在帧到达前应用了最新锚点；帧写完后回到该锚点。
+		if !w.last.active {
 			return n, nil
 		}
-		if !position.active {
-			if _, err := w.out.Write([]byte(restoreTerminalCursorState())); err != nil {
-				return n, err
-			}
-			w.last = terminalCursorPosition{}
-			w.visual = terminalCursorVisual{}
-			return n, nil
-		}
-		visual, _ := w.anchor.currentVisual()
-		if _, err := w.out.Write([]byte(activateTerminalCursor(position, visual))); err != nil {
-			return n, err
-		}
-		w.last = position
-		w.visual = visual
-		w.moved = true
+		position = w.last
 	}
-	return n, nil
+	return n, w.applyPositionLocked(position)
+}
+
+// applyPendingPosition 在没有帧写出时应用最新锚点。首帧之前没有可参照的帧底，
+// 位置留给首帧写出时应用。
+func (w *anchoredOutput) applyPendingPosition() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || !w.framed || w.out == nil {
+		return nil
+	}
+	position, ok := w.anchor.consume()
+	if !ok || (w.moved && position == w.last) {
+		return nil
+	}
+	synced, err := w.leaveAnchorLocked()
+	if synced {
+		defer w.endSyncLocked()
+	}
+	if err != nil {
+		return err
+	}
+	return w.applyPositionLocked(position)
+}
+
+// leaveAnchorLocked 把已锚定的光标带回帧底部行首。之后的帧内容与重新锚定都在
+// 同一次同步更新里完成且光标保持隐藏：Bubble Tea 写帧不隐藏光标，终端若在中途
+// 渲染，光标会闪现在帧底或帧内。synced 为真时调用方必须结束同步更新。
+func (w *anchoredOutput) leaveAnchorLocked() (synced bool, err error) {
+	if !w.moved {
+		return false, nil
+	}
+	w.moved = false
+	_, err = w.out.Write([]byte(terminalSyncBegin + terminalCursorHide + restoreTerminalCursorInvariant(w.last) + terminalSGRReset))
+	return true, err
+}
+
+func (w *anchoredOutput) endSyncLocked() {
+	_, _ = w.out.Write([]byte(terminalSyncEnd))
+}
+
+// applyPositionLocked 从帧底部行首出发应用光标状态，调用方必须持有 w.mu。
+func (w *anchoredOutput) applyPositionLocked(position terminalCursorPosition) error {
+	if position.hidden {
+		if _, err := w.out.Write([]byte(terminalCursorHide + resetTerminalCursorColorSequence() + terminalSGRReset)); err != nil {
+			return err
+		}
+		w.last = terminalCursorPosition{}
+		w.visual = terminalCursorVisual{}
+		return nil
+	}
+	if !position.active {
+		if _, err := w.out.Write([]byte(restoreTerminalCursorState())); err != nil {
+			return err
+		}
+		w.last = terminalCursorPosition{}
+		w.visual = terminalCursorVisual{}
+		return nil
+	}
+	visual, _ := w.resolveVisual(w.now())
+	if _, err := w.out.Write([]byte(activateTerminalCursor(position, visual))); err != nil {
+		return err
+	}
+	w.last = position
+	w.visual = visual
+	w.moved = true
+	return nil
+}
+
+// resolveVisual 返回 now 时刻应显示的光标视觉。有呼吸端点时颜色只按当前时刻
+// 计算，模型发布的颜色可能是数秒前的旧亮度，沿用会让每帧把光标拉回旧值而闪烁。
+func (w *anchoredOutput) resolveVisual(now time.Time) (terminalCursorVisual, bool) {
+	if animation, ok := w.anchor.currentAnimation(); ok {
+		return terminalCursorVisual{color: cursorBreathColor(animation, now), visible: true}, true
+	}
+	return w.anchor.currentVisual()
 }
 
 func (w *anchoredOutput) applyVisualOnly(visual terminalCursorVisual) error {

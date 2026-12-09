@@ -5319,7 +5319,8 @@ func TestAnchoredOutputRestoresBeforeNextWrite(t *testing.T) {
 	}
 	defer file.Close()
 
-	anchor := newTerminalCursorAnchor()
+	// 不带位置唤醒：只验证帧驱动路径，避免带外重定位抢在第二帧前应用。
+	anchor := &terminalCursorAnchor{visualWake: make(chan struct{}, 1)}
 	output := newAnchoredOutput(file, anchor)
 	defer output.Close()
 	anchor.setVisual(terminalCursorVisual{color: "#7aa2f7", visible: true})
@@ -5341,9 +5342,9 @@ func TestAnchoredOutputRestoresBeforeNextWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	activate1 := "\r\x1b[1A\x1b[7C" + terminalBackgroundSequence("#1a1b26") + terminalCursorColorSequence("#7aa2f7") + terminalCursorShow
-	restore1 := "\x1b[1B\r" + terminalSGRReset
+	restore1 := terminalSyncBegin + terminalCursorHide + "\x1b[1B\r" + terminalSGRReset
 	activate2 := "\r\x1b[2A\x1b[3C" + terminalBackgroundSequence("#1a1b26") + terminalCursorColorSequence("#7aa2f7") + terminalCursorShow
-	want := "frame1\r" + activate1 + restore1 + "frame2\r" + activate2
+	want := "frame1\r" + activate1 + restore1 + "frame2\r" + activate2 + terminalSyncEnd
 	if got := string(data); got != want {
 		t.Fatalf("anchored output = %q, want %q", got, want)
 	}

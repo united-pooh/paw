@@ -687,6 +687,9 @@ type appModel struct {
 	// model mid-turn; it is applied once foreground work is idle.
 	pendingConfigChange *pendingConfigChange
 
+	// terminalColors 是启动时查询到的终端默认颜色，Terminal 主题的光标呼吸以它为端点。
+	terminalColors terminalDefaultColors
+
 	// mascotOutcome/mascotOutcomeAt 记录本轮结束时团子要播放的完成或出错姿势。
 	mascotOutcome   mascotPose
 	mascotOutcomeAt time.Time

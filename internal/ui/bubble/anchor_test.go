@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTerminalBackgroundSequenceUsesTrueColor(t *testing.T) {
@@ -86,7 +87,7 @@ func TestTerminalCursorAnimationUsesThemeEndpoints(t *testing.T) {
 	if animation.background != "#1a1b26" || animation.bright != "#7aa2f7" {
 		t.Fatalf("animation = %#v", animation)
 	}
-	// 光标呼吸已退役：渲染层固定全亮，颜色恒为 bright 端点。
+	// 呼吸峰值（intensity=1）落在 bright 端点。
 	if got := interpolateHexColor(animation.background, animation.bright, 1); got != animation.bright {
 		t.Fatalf("static cursor color = %q, want bright endpoint %q", got, animation.bright)
 	}
@@ -146,5 +147,170 @@ func TestAnchoredOutputHidesCursorWhenInputAnchorIsSuspended(t *testing.T) {
 	}
 	if strings.Contains(string(data), terminalCursorShow) {
 		t.Fatalf("hidden cursor output unexpectedly shows cursor: %q", data)
+	}
+}
+
+func readAnchoredFile(t *testing.T, file *os.File) string {
+	t.Helper()
+	data, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// 只移动光标时 View 不变，Bubble Tea 会跳过整帧写出；输出层必须自行把真实
+// 光标挪到新锚点，否则上下键移动在终端里看不见。
+func TestAnchoredOutputMovesCursorWithoutFrameWrite(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "cursor-move-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	anchor := newTerminalCursorAnchor()
+	output := newAnchoredOutput(file, anchor)
+	defer output.Close()
+
+	first := terminalCursorPosition{active: true, upFromBottom: 1, column: 6}
+	anchor.set(first)
+	if _, err := output.Write([]byte("frame")); err != nil {
+		t.Fatal(err)
+	}
+	second := terminalCursorPosition{active: true, upFromBottom: 2, column: 6}
+	anchor.set(second)
+
+	want := restoreTerminalCursorInvariant(first) + terminalSGRReset + moveTerminalCursorToAnchor(second)
+	deadline := time.Now().Add(time.Second)
+	for !strings.Contains(readAnchoredFile(t, file), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("output = %q, want out-of-band move %q", readAnchoredFile(t, file), want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// 帧写出可能晚于输出层已经应用的锚点；没有新锚点的帧写完后必须回到上一个锚点，
+// 而不是把真实光标留在帧底部。
+func TestAnchoredOutputReanchorsFrameWithoutNewPosition(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "cursor-reanchor-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	anchor := newTerminalCursorAnchor()
+	output := newAnchoredOutput(file, anchor)
+	defer output.Close()
+
+	position := terminalCursorPosition{active: true, upFromBottom: 3, column: 4}
+	anchor.set(position)
+	if _, err := output.Write([]byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := output.Write([]byte("two")); err != nil {
+		t.Fatal(err)
+	}
+	got := readAnchoredFile(t, file)
+	tail := got[strings.LastIndex(got, "two"):]
+	if !strings.HasPrefix(tail, "two"+moveTerminalCursorToAnchor(position)) {
+		t.Fatalf("second frame tail = %q, want re-anchor to %#v", tail, position)
+	}
+}
+
+func TestCursorIntensityBreathes(t *testing.T) {
+	if got := cursorIntensityAt(0); got != 0 {
+		t.Fatalf("intensity at cycle start = %v, want 0", got)
+	}
+	if got := cursorIntensityAt(cursorCycleDuration * 7 / 24); got != 1 {
+		t.Fatalf("intensity at peak = %v, want 1", got)
+	}
+	mid := cursorIntensityAt(cursorCycleDuration / 12 * 2)
+	if mid <= 0 || mid >= 1 {
+		t.Fatalf("intensity mid fade-in = %v, want strictly between 0 and 1", mid)
+	}
+}
+
+// 呼吸颜色只能由输出层按当前时刻计算：帧写出若沿用模型早先发布的颜色，
+// 每帧都会把光标拉回旧亮度，表现为高频闪烁。
+func TestAnchoredOutputFrameUsesCurrentBreathingColor(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "cursor-breath-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	anchor := newTerminalCursorAnchor()
+	anchor.setAnimation(terminalCursorAnimation{background: "#101010", bright: "#f0f0f0"})
+	anchor.setVisual(terminalCursorVisual{color: "#101010", visible: true})
+	peak := time.Unix(0, int64(cursorCycleDuration*7/24))
+	output := newAnchoredOutputWithClock(file, anchor, func() time.Time { return peak })
+	defer output.Close()
+
+	anchor.set(terminalCursorPosition{active: true, upFromBottom: 1, column: 2})
+	if _, err := output.Write([]byte("frame")); err != nil {
+		t.Fatal(err)
+	}
+	got := readAnchoredFile(t, file)
+	if strings.Contains(got, "\x1b]12;#101010") || !strings.Contains(got, "\x1b]12;#f0f0f0") {
+		t.Fatalf("frame output = %q, want peak breathing color #f0f0f0", got)
+	}
+}
+
+// 切到 Terminal 主题（无底色端点）时必须停止旧主题的呼吸。
+func TestTerminalCursorAnimationClearsOnInvalidEndpoints(t *testing.T) {
+	anchor := newTerminalCursorAnchor()
+	anchor.setAnimation(terminalCursorAnimation{background: "#1a1b26", bright: "#7aa2f7"})
+	anchor.setAnimation(terminalCursorAnimation{background: "", bright: "#7aa2f7"})
+	if _, ok := anchor.currentAnimation(); ok {
+		t.Fatal("stale animation survived switch to a theme without endpoints")
+	}
+}
+
+// 已锚定时，回帧底→写帧→回锚点必须在一次同步更新内且全程隐藏光标，
+// 否则终端在中途渲染会让光标闪到帧底或帧内。
+func TestAnchoredOutputFrameIsAtomicWhileAnchored(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "cursor-sync-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	anchor := newTerminalCursorAnchor()
+	output := newAnchoredOutput(file, anchor)
+	defer output.Close()
+
+	position := terminalCursorPosition{active: true, upFromBottom: 2, column: 3}
+	anchor.set(position)
+	if _, err := output.Write([]byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	before := len(readAnchoredFile(t, file))
+	if _, err := output.Write([]byte("two")); err != nil {
+		t.Fatal(err)
+	}
+	got := readAnchoredFile(t, file)[before:]
+	wantPrefix := terminalSyncBegin + terminalCursorHide + restoreTerminalCursorInvariant(position)
+	if !strings.HasPrefix(got, wantPrefix) {
+		t.Fatalf("frame = %q, want prefix %q", got, wantPrefix)
+	}
+	if !strings.HasSuffix(got, terminalCursorShow+terminalSyncEnd) {
+		t.Fatalf("frame = %q, want to end with show + sync end", got)
+	}
+}
+
+// 底色不再铺满、终端背景可能半透明，呼吸若降到底色端点，光标会变成一块
+// 发白的幽灵块并吞掉其下字形。呼吸最暗也必须停在亮度下限。
+func TestCursorBreathColorNeverFadesToBackground(t *testing.T) {
+	animation := terminalCursorAnimation{background: "#000000", bright: "#c8c8c8"}
+	floor := interpolateHexColor(animation.background, animation.bright, cursorBreathFloor)
+	if got := cursorBreathColor(animation, time.Unix(0, 0)); got != floor {
+		t.Fatalf("dimmest breath color = %q, want floor %q", got, floor)
+	}
+	if got := cursorBreathColor(animation, time.Unix(0, int64(cursorCycleDuration*7/24))); got != animation.bright {
+		t.Fatalf("peak breath color = %q, want bright %q", got, animation.bright)
+	}
+	if cursorBreathFloor < 0.7 {
+		t.Fatalf("cursorBreathFloor = %v, too dim to stay legible", cursorBreathFloor)
 	}
 }
