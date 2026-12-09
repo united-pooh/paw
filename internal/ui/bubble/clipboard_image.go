@@ -73,10 +73,16 @@ func readSystemClipboardImage(ctx context.Context) (message.ImagePart, error) {
 // cannot read the public.png/public.tiff flavors produced by screenshots. Use
 // the system-provided JXA bridge to read NSPasteboard and normalize TIFF to
 // PNG with AppKit's built-in image encoder. The command returns base64 so
-// binary image data is not corrupted by osascript's text output.
+// binary image data is not corrupted by osascript's text output. JXA bridges a
+// missing flavor as a truthy nil wrapper, so absence must be tested with
+// isNil(); apps like QQ only publish public.tiff and hit that path.
 func readMacOSClipboardImage(ctx context.Context) (message.ImagePart, error) {
+	return runMacOSClipboardImageScript(ctx, macOSClipboardImageScript)
+}
+
+func runMacOSClipboardImageScript(ctx context.Context, script string) (message.ImagePart, error) {
 	cmd := exec.CommandContext(ctx, "osascript", "-l", "JavaScript")
-	cmd.Stdin = strings.NewReader(macOSClipboardImageScript)
+	cmd.Stdin = strings.NewReader(script)
 	// osascript's JXA console.log is emitted on stderr on macOS, so use the
 	// combined stream here instead of Output (which would silently return an
 	// empty stdout buffer).
@@ -106,12 +112,12 @@ var pasteboard = $.NSPasteboard.generalPasteboard;
 var types = ['public.png', 'public.jpeg', 'public.gif', 'public.webp', 'public.tiff'];
 for (var i = 0; i < types.length; i++) {
   var data = pasteboard.dataForType(types[i]);
-  if (!data) continue;
+  if (data.isNil()) continue;
   if (types[i] === 'public.tiff') {
     var bitmap = $.NSBitmapImageRep.imageRepWithData(data);
-    if (!bitmap) continue;
+    if (bitmap.isNil()) continue;
     data = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
-    if (!data) continue;
+    if (data.isNil()) continue;
   }
   console.log(ObjC.unwrap(data.base64EncodedStringWithOptions(0)));
   break;
