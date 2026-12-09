@@ -78,3 +78,15 @@ skills-lock.json
 
 # 检索实验运行结果，运行时产物
 /data/
+
+# 检索研究与过程记录：本地保留，不进版本库
+/research-log.md
+/research-state.yaml
+/findings.md
+/eval_raw_keyword.py
+/make_query_pool.py
+/literature/
+/docs/research/
+/docs/codex/
+/scripts/build_history_chunks.py
+/scripts/chunk_search.py
