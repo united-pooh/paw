@@ -68,6 +68,7 @@ quant-study/
 src/quant_mcp/
 examples/
 /docs/local/
+/docs/superpowers/
 memory.md
 /memory/
 .agents/
