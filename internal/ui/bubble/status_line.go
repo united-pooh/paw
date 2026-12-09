@@ -82,6 +82,9 @@ func (m appModel) renderBottomDockLineWithRight(width int, right string) string 
 
 func (m appModel) renderBottomDockLine(width int) string {
 	width = maxInt(1, width)
+	if m.selectionDock != nil {
+		return m.renderBareBottomLine(width)
+	}
 	if right := m.bottomDockSubagentRight(width); right != "" {
 		return m.renderContextDockWithSubagents(width, right)
 	}
@@ -89,7 +92,16 @@ func (m appModel) renderBottomDockLine(width int) string {
 }
 
 func (m appModel) renderBottomWorkspaceLine(width int) string {
+	if m.selectionDock != nil {
+		return m.renderBareBottomLine(maxInt(1, width))
+	}
 	return m.renderBottomDockLineWithRight(width, "")
+}
+
+// renderBareBottomLine keeps the frame edge while a question dock is open, so
+// the context gauge and worktree chip do not compete with the answers.
+func (m appModel) renderBareBottomLine(width int) string {
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(m.currentModeHex())).Render(strings.Repeat("─", width))
 }
 
 func (m appModel) renderActivityBottomLine(width int) string {

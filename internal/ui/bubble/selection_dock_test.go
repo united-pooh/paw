@@ -954,3 +954,20 @@ func TestSelectionDockMultilinePromptKeepsAnswersAndActionsVisible(t *testing.T)
 		}
 	}
 }
+
+func TestSelectionDockHidesBottomContextBar(t *testing.T) {
+	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
+	m.ready = true
+	m.width, m.height = 100, 30
+	m.relayout()
+	if plain := ansi.Strip(m.View()); !strings.Contains(plain, copyContextLabel) {
+		t.Fatalf("idle view lost the context bar: %q", plain)
+	}
+	m.selectionDock = newSelectionDock(selectionRequest("x", selecttool.ModeSingle))
+	m.relayout()
+	lines := strings.Split(ansi.Strip(m.View()), "\n")
+	bottom := lines[len(lines)-1]
+	if strings.Contains(bottom, copyContextLabel) || strings.Trim(bottom, "─ ") != "" {
+		t.Fatalf("question dock kept bottom status: %q", bottom)
+	}
+}
