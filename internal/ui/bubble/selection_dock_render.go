@@ -20,7 +20,13 @@ const (
 type selectionAnswerRow struct {
 	head        string
 	recommended bool
-	details     []string
+	details     []selectionDetailLine
+}
+
+// selectionDetailLine 是展开说明的一行：rail 是左侧引导线（│ 续行、╰ 末行），
+// 与正文分开着色，让说明和选项一眼区分开。
+type selectionDetailLine struct {
+	indent, rail, gap, text string
 }
 
 func (d *selectionDock) showTabs() bool {
@@ -115,7 +121,7 @@ func (m appModel) renderSelectionDock(width, height int) string {
 			if answerRowsUsed >= answerBudget {
 				break
 			}
-			lines = append(lines, m.styles.StatusMuted.Render(truncateStyledCellLine(detail, width)))
+			lines = append(lines, renderSelectionDetail(m, detail, width))
 			answerRowsUsed++
 		}
 	}
@@ -290,6 +296,13 @@ func (d *selectionDock) rowNumberWidth() int {
 	return len(fmt.Sprint(maxInt(1, rows)))
 }
 
+func renderSelectionDetail(m appModel, detail selectionDetailLine, width int) string {
+	railStyle := lipgloss.NewStyle().Foreground(m.styles.Colors.LipglossColor(colorMarkdownQuoteBorder))
+	textWidth := maxInt(1, width-terminalCellWidth(detail.indent+detail.rail+detail.gap))
+	return detail.indent + railStyle.Render(detail.rail) + detail.gap +
+		m.styles.StatusMuted.Render(truncateStyledCellLine(detail.text, textWidth))
+}
+
 func selectionAnswerRows(d *selectionDock, width int) []selectionAnswerRow {
 	rows := make([]selectionAnswerRow, len(d.request.Options))
 	numberWidth := d.rowNumberWidth()
@@ -307,9 +320,18 @@ func selectionAnswerRows(d *selectionDock, width int) []selectionAnswerRow {
 			recommended: option.Recommended,
 		}
 		if description := strings.TrimSpace(sanitizeTerminalText(option.Description)); description != "" {
-			indent := strings.Repeat(" ", terminalCellWidth(prefix))
-			for _, line := range wrapStyledCellText(description, maxInt(1, width-terminalCellWidth(indent))) {
-				row.details = append(row.details, indent+line)
+			// 引导线落在序号列下方，说明正文与选项标签左对齐。
+			textCol := terminalCellWidth(prefix)
+			railCol := minInt(2, maxInt(0, textCol-2))
+			indent := strings.Repeat(" ", railCol)
+			gap := strings.Repeat(" ", maxInt(1, textCol-railCol-1))
+			wrapped := wrapStyledCellText(description, maxInt(1, width-textCol))
+			for j, line := range wrapped {
+				rail := "│"
+				if j == len(wrapped)-1 {
+					rail = "╰"
+				}
+				row.details = append(row.details, selectionDetailLine{indent: indent, rail: rail, gap: gap, text: line})
 			}
 		}
 		rows[i] = row
@@ -317,8 +339,8 @@ func selectionAnswerRows(d *selectionDock, width int) []selectionAnswerRow {
 	return rows
 }
 
-// selectionRowStyle gives the cursor row a full-width highlight bar and paints
-// chosen rows in the accent color, so both read at a glance.
+// selectionRowStyle 只换字色不铺底色：光标行用强调色，多选里已勾选的行
+// 用正文色加粗。单选的预选只决定光标初始位置，不单独着色，免得和光标撞色。
 func selectionRowStyle(m appModel, focused, chosen bool) lipgloss.Style {
 	switch {
 	case focused:
@@ -339,7 +361,8 @@ func renderSelectionRow(style lipgloss.Style, text, suffix string, width int) st
 }
 
 func renderSelectionAnswerHead(m appModel, d *selectionDock, index int, row selectionAnswerRow, width int) string {
-	style := selectionRowStyle(m, d.isFocusedAnswer(index), d.selected[d.request.Options[index].ID])
+	chosen := d.request.Mode == selecttool.ModeMultiple && d.selected[d.request.Options[index].ID]
+	style := selectionRowStyle(m, d.isFocusedAnswer(index), chosen)
 	suffix := ""
 	if row.recommended {
 		suffix = style.Render(" ") + m.styles.SelectionRecommended.Render(selectionRecommendedBadge)
@@ -377,7 +400,8 @@ func renderSelectionCustomAction(m appModel, d *selectionDock, width int) string
 	default:
 		line += "自定义答案…"
 	}
-	return renderSelectionRow(selectionRowStyle(m, focused, strings.TrimSpace(d.customLabel) != ""), line, "", width)
+	chosen := d.request.Mode == selecttool.ModeMultiple && strings.TrimSpace(d.customLabel) != ""
+	return renderSelectionRow(selectionRowStyle(m, focused, chosen), line, "", width)
 }
 
 func renderSelectionChatAction(m appModel, d *selectionDock, width int) string {

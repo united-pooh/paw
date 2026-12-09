@@ -172,8 +172,8 @@ func TestTodoStatusStylesMatchRunningAndDimCompletedBody(t *testing.T) {
 
 func TestSelectionFocusedStyleChangesForegroundWithoutBackground(t *testing.T) {
 	styles := NewStyleSet(defaultThemePaletteForTests())
-	if _, hasBackground := styles.SelectionFocused.GetBackground().(lipgloss.NoColor); !hasBackground {
-		t.Fatal("selection focused style unexpectedly changes background")
+	if styles.SelectionFocused.GetBackground() != styles.SelectionNormal.GetBackground() {
+		t.Fatal("selection focused style paints a background different from normal rows")
 	}
 	if styles.SelectionFocused.GetForeground() == nil {
 		t.Fatal("selection focused style does not set foreground")

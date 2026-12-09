@@ -35,6 +35,6 @@
  /Users/example/shared/architecture.md                                      │
                                                                             │
  ❯ 1. Allow once                                                            │
-      Allow only this exact Read path for this tool call.                   │
+   ╰  Allow only this exact Read path for this tool call.                   │
    2. Deny                                                                  │
  回车 选择  ↑↓ 移动  esc 取消                                               │

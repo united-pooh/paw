@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -972,5 +973,72 @@ func TestSelectionDockDropsSeparatorRules(t *testing.T) {
 	}
 	if l := m.currentLayout(); l.statusHeight != 0 {
 		t.Fatalf("question dock kept the rule above it: statusHeight=%d", l.statusHeight)
+	}
+}
+
+func TestSelectionDockDescriptionHasGuideRail(t *testing.T) {
+	r := selectionRequest("x", selecttool.ModeSingle)
+	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
+	m.selectionDock = newSelectionDock(r)
+	lines := strings.Split(ansi.Strip(m.renderSelectionDock(60, 16)), "\n")
+	head := -1
+	for i, line := range lines {
+		if strings.Contains(line, "❯ 1. Logs") {
+			head = i
+		}
+	}
+	if head < 0 || head+1 >= len(lines) {
+		t.Fatalf("focused option missing:\n%s", strings.Join(lines, "\n"))
+	}
+	labelCol := strings.Index(lines[head], "Logs")
+	detail := lines[head+1]
+	if !strings.HasPrefix(strings.TrimLeft(detail, " "), "╰") || strings.Index(detail, "Application logs") != labelCol {
+		t.Fatalf("description lacks ╰ rail aligned under the label: %q / %q", lines[head], detail)
+	}
+
+	r.Options[0].Description = strings.Repeat("long description words ", 6)
+	m.selectionDock = newSelectionDock(r)
+	lines = strings.Split(ansi.Strip(m.renderSelectionDock(40, 20)), "\n")
+	var rails []string
+	for _, line := range lines {
+		if t := strings.TrimLeft(line, " "); strings.HasPrefix(t, "│") || strings.HasPrefix(t, "╰") {
+			rails = append(rails, t[:len("│")])
+		}
+	}
+	if len(rails) < 2 || rails[len(rails)-1] != "╰" {
+		t.Fatalf("multi-line description rails = %q", rails)
+	}
+	for _, r := range rails[:len(rails)-1] {
+		if r != "│" {
+			t.Fatalf("continuation rails = %q", rails)
+		}
+	}
+}
+
+// 单选时选中跟着光标走；光标移到「聊聊这个」等动作行后，最后经过的选项
+// 仍是已选状态，不应再被涂成醒目色，否则看起来像有两个当前项。
+func TestSelectionDockSingleChoiceIsNotEmphasisedOffCursor(t *testing.T) {
+	setTrueColorForTest(t)
+	r := selectionRequest("x", selecttool.ModeSingle)
+	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
+	m.selectionDock = newSelectionDock(r)
+	m.selectionDock.move(len(r.Options) + 1)
+	if !m.selectionDock.selected["logs"] {
+		t.Fatal("fixture: Logs should stay selected after the cursor leaves the options")
+	}
+	var logs, chat string
+	for _, line := range strings.Split(m.renderSelectionDock(60, 16), "\n") {
+		switch plain := ansi.Strip(line); {
+		case strings.Contains(plain, "Logs"):
+			logs = line
+		case strings.Contains(plain, "聊聊这个"):
+			chat = line
+		}
+	}
+	if !strings.Contains(ansi.Strip(chat), "❯") {
+		t.Fatalf("cursor did not reach the chat action: %q", ansi.Strip(chat))
+	}
+	if regexp.MustCompile(`\x1b\[(?:[0-9;]*;)?1(?:;[0-9;]*)?m`).MatchString(logs) {
+		t.Fatalf("single-mode choice off the cursor is still emphasised: %q", logs)
 	}
 }

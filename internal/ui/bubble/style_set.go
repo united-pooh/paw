@@ -71,8 +71,8 @@ func NewStyleSet(p theme.Palette) StyleSet {
 		Modal:                    lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(c.LipglossColor(colorWizardBorder)).Background(surface).Padding(0, 1),
 		ModalTitle:               lipgloss.NewStyle().Foreground(c.LipglossColor(colorWizardTitle)).Background(surface).Bold(true),
 		SelectionNormal:          lipgloss.NewStyle().Foreground(c.LipglossColor(colorBody)).Background(surface),
-		SelectionFocused:         lipgloss.NewStyle().Foreground(c.LipglossColor(colorSignal)).Background(c.LipglossColor(colorSelectionBackground)).Bold(true),
-		SelectionChosen:          lipgloss.NewStyle().Foreground(c.LipglossColor(colorSignal)).Background(surface).Bold(true),
+		SelectionFocused:         lipgloss.NewStyle().Foreground(c.LipglossColor(colorSignal)).Background(surface).Bold(true),
+		SelectionChosen:          lipgloss.NewStyle().Foreground(c.LipglossColor(colorBody)).Background(surface).Bold(true),
 		SelectionSelected:        lipgloss.NewStyle().Background(c.LipglossColor(colorBody)).Foreground(surface).Bold(true),
 		SelectionFocusedSelected: lipgloss.NewStyle().Background(c.LipglossColor(colorBody)).Foreground(surface).Bold(true),
 		Unselected:               lipgloss.NewStyle().Foreground(c.LipglossColor(colorUnselectedProvider)).Background(surface),
@@ -92,7 +92,6 @@ func NewStyleSet(p theme.Palette) StyleSet {
 		s.SelectionSelected = s.SelectionNormal.Reverse(true).Bold(true)
 		s.SelectionFocusedSelected = s.SelectionSelected
 		s.SelectionRecommended = lipgloss.NewStyle().Foreground(c.LipglossColor(colorStatusWarning)).Reverse(true).Bold(true)
-		s.SelectionFocused = lipgloss.NewStyle().Reverse(true).Bold(true)
 		s.MarkdownHighlight = lipgloss.NewStyle().Foreground(c.LipglossColor(colorMarkdownHighlight)).Bold(true).Underline(true)
 		s.MarkdownCodeBlockLabel = lipgloss.NewStyle().Foreground(c.LipglossColor(colorSignal)).Bold(true)
 		s.NoticeHover = s.Notice.Reverse(true)
