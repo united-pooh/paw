@@ -61,3 +61,24 @@ func TestColorManagerCursorColorUsesProvidedPalette(t *testing.T) {
 		t.Fatalf("light cursor at zero = %q", got)
 	}
 }
+
+func TestSelectionCursorAndChosenStandOutFromNormal(t *testing.T) {
+	for _, item := range theme.List() {
+		styles := NewStyleSet(item.Colors)
+		if item.Colors.TerminalBackground == "" {
+			if !styles.SelectionFocused.GetReverse() {
+				t.Fatalf("theme %s cursor row is not reversed on a terminal-native palette", item.ID)
+			}
+		} else {
+			if fmt.Sprint(styles.SelectionFocused.GetBackground()) != strings.ToLower(item.Colors.SelectionBackground) {
+				t.Fatalf("theme %s cursor background = %v, want selection background %s", item.ID, styles.SelectionFocused.GetBackground(), item.Colors.SelectionBackground)
+			}
+			if styles.SelectionFocused.GetForeground() == styles.SelectionNormal.GetForeground() {
+				t.Fatalf("theme %s cursor foreground matches normal text", item.ID)
+			}
+		}
+		if styles.SelectionChosen.GetForeground() == styles.SelectionNormal.GetForeground() || !styles.SelectionChosen.GetBold() {
+			t.Fatalf("theme %s chosen rows are indistinguishable from normal rows", item.ID)
+		}
+	}
+}

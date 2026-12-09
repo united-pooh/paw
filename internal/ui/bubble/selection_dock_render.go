@@ -225,11 +225,7 @@ func renderQuestionReview(m appModel, d *selectionDock, width, height int) strin
 	lines = append(lines, "")
 	for i, label := range []string{"提交答案", "取消"} {
 		focused := d.reviewFocus == i
-		style := m.styles.SelectionNormal
-		if focused {
-			style = m.styles.SelectionFocused
-		}
-		lines = append(lines, style.Render(truncateStyledCellLine(selectionRowPrefix(focused, i+1, 1)+label, width)))
+		lines = append(lines, renderSelectionRow(selectionRowStyle(m, focused, false), selectionRowPrefix(focused, i+1, 1)+label, "", width))
 	}
 	hint := "回车 确认  ↑↓ 移动  ← 返回  esc 取消"
 	if d.errorText != "" {
@@ -321,23 +317,34 @@ func selectionAnswerRows(d *selectionDock, width int) []selectionAnswerRow {
 	return rows
 }
 
-func selectionAnswerStyle(m appModel, d *selectionDock, index int) lipgloss.Style {
-	if d.isFocusedAnswer(index) {
+// selectionRowStyle gives the cursor row a full-width highlight bar and paints
+// chosen rows in the accent color, so both read at a glance.
+func selectionRowStyle(m appModel, focused, chosen bool) lipgloss.Style {
+	switch {
+	case focused:
 		return m.styles.SelectionFocused
+	case chosen:
+		return m.styles.SelectionChosen
+	default:
+		return m.styles.SelectionNormal
 	}
-	if d.request.Mode == selecttool.ModeSingle && d.selected[d.request.Options[index].ID] {
-		return m.styles.SelectionFocused
-	}
-	return m.styles.SelectionNormal
+}
+
+// renderSelectionRow pads the row with its own style so a highlight bar spans
+// the whole dock width instead of stopping at the label.
+func renderSelectionRow(style lipgloss.Style, text, suffix string, width int) string {
+	text = truncateStyledCellLine(text, width)
+	pad := maxInt(0, width-terminalCellWidth(text)-terminalCellWidth(suffix))
+	return style.Render(text) + suffix + style.Render(strings.Repeat(" ", pad))
 }
 
 func renderSelectionAnswerHead(m appModel, d *selectionDock, index int, row selectionAnswerRow, width int) string {
-	style := selectionAnswerStyle(m, d, index)
-	line := style.Render(row.head)
+	style := selectionRowStyle(m, d.isFocusedAnswer(index), d.selected[d.request.Options[index].ID])
+	suffix := ""
 	if row.recommended {
-		line += style.Render(" ") + m.styles.SelectionRecommended.Render(selectionRecommendedBadge)
+		suffix = style.Render(" ") + m.styles.SelectionRecommended.Render(selectionRecommendedBadge)
 	}
-	return truncateStyledCellLine(line, width)
+	return renderSelectionRow(style, row.head, suffix, width)
 }
 
 func selectionOverflowLine(start, end, total, width int) string {
@@ -370,21 +377,13 @@ func renderSelectionCustomAction(m appModel, d *selectionDock, width int) string
 	default:
 		line += "自定义答案…"
 	}
-	style := m.styles.SelectionNormal
-	if focused || (d.request.Mode == selecttool.ModeSingle && d.customLabel != "") {
-		style = m.styles.SelectionFocused
-	}
-	return style.Render(truncateStyledCellLine(line, width))
+	return renderSelectionRow(selectionRowStyle(m, focused, strings.TrimSpace(d.customLabel) != ""), line, "", width)
 }
 
 func renderSelectionChatAction(m appModel, d *selectionDock, width int) string {
 	focused := d.focus.kind == selectionFocusChat
-	style := m.styles.SelectionNormal
-	if focused {
-		style = m.styles.SelectionFocused
-	}
 	line := selectionRowPrefix(focused, len(d.request.Options)+2, d.rowNumberWidth()) + "聊聊这个"
-	return style.Render(truncateStyledCellLine(line, width))
+	return renderSelectionRow(selectionRowStyle(m, focused, false), line, "", width)
 }
 
 func selectionDockHint(d *selectionDock) string {
