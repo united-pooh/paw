@@ -145,7 +145,7 @@ func (m appModel) mascotHitAt(x, y int, now time.Time) bool {
 	if !ok {
 		return false
 	}
-	top, left := mascotOrigin(frame, m.viewport.Width, m.viewport.Height)
+	top, left := mascotOrigin(m.viewport.Width)
 	cy, cx := row-top, col-left
 	if cy < 0 || cy >= len(frame)/2 || cx < 0 || cx >= mascotCols {
 		return false

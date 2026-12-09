@@ -2,11 +2,12 @@ package bubble
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 )
 
-// 团子空闲时的静止帧、偶发小动作（眨眼/抖耳/摇尾）与点击反应（跳/转/摆）。
+// 团子空闲时的静止帧、偶发小动作（眨眼/抖耳/摇尾）与点击反应（压扁弹跳/转/摆）。
 // 动作只播一遍，播完回到静止帧；静止帧不刷新，空闲时不额外耗帧。
 
 type mascotAction int
@@ -88,8 +89,9 @@ func buildMascotClips() map[mascotAction]mascotClip {
 		mascotActionEar:   {frames: [][]string{ear, idle, ear}, interval: 140 * time.Millisecond},
 		mascotActionTail:  {frames: [][]string{tail, idle, tail, idle, tail}, interval: 180 * time.Millisecond},
 		mascotActionJump: {frames: [][]string{
-			mascotLift(idle, 2), mascotLift(idle, 4), mascotLift(idle, 4), mascotLift(idle, 2),
-		}, interval: 120 * time.Millisecond},
+			mascotSquash(idle, 4), mascotSquash(idle, 4, 11), mascotSquash(idle, 4), idle,
+			mascotHop(idle), mascotHop(idle), idle, mascotSquash(idle, 4), idle,
+		}, interval: 110 * time.Millisecond},
 		mascotActionSpin: {frames: [][]string{mirror, back, mirror, idle, mirror, back, mirror}, interval: 130 * time.Millisecond},
 		mascotActionSway: {frames: [][]string{
 			mascotShiftRight(idle, 1), mascotShiftRight(idle, 2), mascotShiftRight(idle, 1), idle,
@@ -106,18 +108,23 @@ func mascotReplaceRows(frame []string, rows map[int]string) []string {
 	return out
 }
 
-// mascotLift 在帧顶加 n 行透明像素再整体上移，叠加时底边对齐，团子就被抬高。
-func mascotLift(frame []string, n int) []string {
-	blank := strings.Repeat(".", mascotCols)
-	out := make([]string, 0, len(frame)+4)
-	for i := 0; i < 4-n; i++ {
-		out = append(out, blank)
+// mascotSquash 去掉指定像素行、在顶部补透明行：脚不动，身体被压扁。
+func mascotSquash(frame []string, drop ...int) []string {
+	out := make([]string, 0, len(frame))
+	for range drop {
+		out = append(out, strings.Repeat(".", mascotCols))
 	}
-	out = append(out, frame...)
-	for i := 0; i < n; i++ {
-		out = append(out, blank)
+	for y, row := range frame {
+		if !slices.Contains(drop, y) {
+			out = append(out, row)
+		}
 	}
 	return out
+}
+
+// mascotHop 整体上移一像素（首行本就透明），原地弹起时不会顶出画面。
+func mascotHop(frame []string) []string {
+	return append(append([]string(nil), frame[1:]...), strings.Repeat(".", mascotCols))
 }
 
 func mascotShiftRight(frame []string, n int) []string {

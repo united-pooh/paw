@@ -18,6 +18,7 @@ func TestMarkdownTableViewHasUniformCanvas(t *testing.T) {
 		for _, width := range []int{60, 100, 140} {
 			t.Run(fmt.Sprintf("%s-%d", item.ID, width), func(t *testing.T) {
 				m := newThemedTestModel(t, item.ID)
+				disableMascotForChromeTest(&m)
 				m.ready, m.hasInteracted = true, true
 				m.width, m.height = width, 60
 				m.transcript = []transcriptEntry{{kind: entryAssistant, body: markdownTableProjectFixture}}

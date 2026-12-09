@@ -1,6 +1,7 @@
 package bubble
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -17,10 +18,9 @@ func mascotBlankContent(rows, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-func TestOverlayMascotSitsBottomRight(t *testing.T) {
+func TestOverlayMascotSitsTopRight(t *testing.T) {
 	useMascotColorProfile(t, termenv.TrueColor)
-	frame := mascotIdleFrame
-	out := strings.Split(overlayMascot(mascotBlankContent(12, 80), frame, 80, "#000000"), "\n")
+	out := strings.Split(overlayMascot(mascotBlankContent(12, 80), mascotIdleFrame, 80, "#000000"), "\n")
 	if len(out) != 12 {
 		t.Fatalf("rows = %d, want 12", len(out))
 	}
@@ -29,17 +29,17 @@ func TestOverlayMascotSitsBottomRight(t *testing.T) {
 			t.Fatalf("row %d width %d", i, w)
 		}
 	}
-	for i := 0; i < 12-mascotRows; i++ {
+	for i := mascotRows; i < 12; i++ {
 		if strings.Contains(out[i], "\x1b") {
-			t.Fatalf("row %d above the sprite changed: %q", i, out[i])
+			t.Fatalf("row %d below the sprite changed: %q", i, out[i])
 		}
 	}
-	last := ansi.Strip(out[11])
-	if !strings.ContainsAny(last, "▀▄") {
-		t.Fatalf("sprite feet missing from last row: %q", last)
+	first := ansi.Strip(out[0])
+	if !strings.ContainsAny(first, "▀▄") {
+		t.Fatalf("sprite ears missing from first row: %q", first)
 	}
-	if !strings.HasSuffix(last, " ") || []rune(last)[80-1-mascotCols-1] != ' ' {
-		t.Fatalf("sprite leaked outside its box: %q", last)
+	if !strings.HasSuffix(first, " ") || []rune(first)[80-1-mascotCols-1] != ' ' {
+		t.Fatalf("sprite leaked outside its box: %q", first)
 	}
 }
 
@@ -47,13 +47,13 @@ func TestOverlayMascotKeepsTextAndTintsItsBackground(t *testing.T) {
 	useMascotColorProfile(t, termenv.TrueColor)
 	frame := mascotIdleFrame
 	lines := strings.Split(mascotBlankContent(10, 80), "\n")
-	lines[9] = strings.Repeat("x", 80)
+	lines[3] = strings.Repeat("x", 80)
 	out := strings.Split(overlayMascot(strings.Join(lines, "\n"), frame, 80, "#000000"), "\n")
-	if got := ansi.Strip(out[9]); got != strings.Repeat("x", 80) {
+	if got := ansi.Strip(out[3]); got != strings.Repeat("x", 80) {
 		t.Fatalf("text under the sprite changed: %q", got)
 	}
-	if !strings.Contains(out[9], "\x1b[48;2;") {
-		t.Fatalf("text over sprite pixels got no tint: %q", out[9])
+	if !strings.Contains(out[3], "\x1b[48;2;") {
+		t.Fatalf("text over sprite pixels got no tint: %q", out[3])
 	}
 }
 
@@ -61,21 +61,42 @@ func TestOverlayMascotYieldsToTextBackground(t *testing.T) {
 	useMascotColorProfile(t, termenv.TrueColor)
 	lines := strings.Split(mascotBlankContent(10, 80), "\n")
 	code := "\x1b[48;2;1;2;3m" + strings.Repeat("y", 80) + "\x1b[0m"
-	lines[9] = code
-	lines[8] = "\x1b[48;2;1;2;3m" + strings.Repeat(" ", 80) + "\x1b[0m"
+	lines[3] = code
+	lines[2] = "\x1b[48;2;1;2;3m" + strings.Repeat(" ", 80) + "\x1b[0m"
 	out := strings.Split(overlayMascot(strings.Join(lines, "\n"), mascotIdleFrame, 80, "#000000"), "\n")
-	for _, i := range []int{8, 9} {
+	for _, i := range []int{2, 3} {
 		if strings.Count(out[i], "48;2;") != strings.Count(out[i], "48;2;1;2;3m") || strings.ContainsAny(ansi.Strip(out[i]), "▀▄") {
 			t.Fatalf("row %d: content background must win over the sprite: %q", i, out[i])
 		}
 	}
 }
 
-func TestOverlayMascotFadesColors(t *testing.T) {
+func TestOverlayMascotIsSemiTransparent(t *testing.T) {
 	useMascotColorProfile(t, termenv.TrueColor)
 	out := overlayMascot(mascotBlankContent(10, 80), mascotIdleFrame, 80, "#000000")
 	if strings.Contains(out, "232;116;59") {
-		t.Fatal("orange fur rendered at full strength; expected it faded toward the background")
+		t.Fatal("orange fur rendered at full brightness")
+	}
+	if !strings.Contains(out, "162;81;4") {
+		t.Fatal("orange fur should be blended 70% over the backdrop")
+	}
+}
+
+func TestOverlayMascotUnifiesTextColorOverSprite(t *testing.T) {
+	useMascotColorProfile(t, termenv.TrueColor)
+	lines := strings.Split(mascotBlankContent(10, 80), "\n")
+	lines[3] = "\x1b[1;38;2;9;9;9m" + strings.Repeat("x", 80) + "\x1b[0m"
+	out := strings.Split(overlayMascot(strings.Join(lines, "\n"), mascotIdleFrame, 80, "#000000"), "\n")
+	if got := ansi.Strip(out[3]); got != strings.Repeat("x", 80) {
+		t.Fatalf("text changed: %q", got)
+	}
+	for _, seg := range regexp.MustCompile(`\x1b\[48;2;[^m]*m[^\x1b]*\x1b\[0m`).FindAllString(out[3], -1) {
+		if strings.Contains(seg, "9;9;9") || strings.Contains(seg, "\x1b[1;") {
+			t.Fatalf("original text style leaked into tinted cell: %q", seg)
+		}
+	}
+	if !strings.Contains(out[3], ";38;2;42;26;20m") && !strings.Contains(out[3], ";38;2;255;243;230m") {
+		t.Fatalf("tinted text lacks the unified ink: %q", out[3])
 	}
 }
 
@@ -87,7 +108,7 @@ func TestOverlayMascotKeepsRowWidthOverWideGlyphs(t *testing.T) {
 		if w := terminalCellWidth(l); w != 80 {
 			t.Fatalf("row %d width %d", i, w)
 		}
-		if i >= 9-mascotRows && ansi.Strip(l) != line {
+		if i < mascotRows && ansi.Strip(l) != line {
 			t.Fatalf("row %d wide text changed: %q", i, ansi.Strip(l))
 		}
 	}

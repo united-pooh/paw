@@ -122,7 +122,7 @@ func TestMascotClickPlaysReactionOverWork(t *testing.T) {
 	m.transcript = append(m.transcript, transcriptEntry{kind: entryAssistant, body: "hi"})
 	m.refreshViewport()
 	m = startMascotWork(t, m)
-	top, left := mascotOrigin(mascotFrames(mascotPoseThinking)[0], m.viewport.Width, m.viewport.Height)
+	top, left := mascotOrigin(m.viewport.Width)
 	y := m.transcriptScreenTop() + top + 7
 	x := mainContentPadding + left + 4
 	if !m.mascotHitAt(x, y, mascotEpoch) {
@@ -225,7 +225,7 @@ func TestMascotHiddenOnASCIITerminal(t *testing.T) {
 	}
 }
 
-func TestMascotDrawsAtTranscriptBottom(t *testing.T) {
+func TestMascotDrawsAboveStickyUser(t *testing.T) {
 	useMascotColorProfile(t, termenv.TrueColor)
 	m := stickyUserFixture()
 	m.width, m.height = 110, 34
@@ -239,12 +239,16 @@ func TestMascotDrawsAtTranscriptBottom(t *testing.T) {
 	if !strings.Contains(ansi.Strip(view[0]), "第二轮") {
 		t.Fatalf("sticky text lost: %q", ansi.Strip(view[0]))
 	}
-	if strings.ContainsAny(ansi.Strip(strings.Join(view[:mascotRows], "\n")), "▀▄") {
-		t.Fatal("mascot still drawn in the top rows")
+	if !strings.ContainsAny(ansi.Strip(strings.Join(view[:mascotRows], "\n")), "▀▄") {
+		t.Fatal("mascot not drawn over the top rows")
 	}
-	bottom := ansi.Strip(strings.Join(view[len(view)-mascotRows:], "\n"))
-	if !strings.ContainsAny(bottom, "▀▄") {
-		t.Fatalf("mascot not drawn at the bottom:\n%s", bottom)
+}
+
+func TestMascotSquashBounceStaysInFrame(t *testing.T) {
+	for i, frame := range mascotClips[mascotActionJump].frames {
+		if len(frame) != len(mascotIdleFrame) {
+			t.Fatalf("bounce frame %d has %d rows; it must stay in place", i, len(frame))
+		}
 	}
 }
 

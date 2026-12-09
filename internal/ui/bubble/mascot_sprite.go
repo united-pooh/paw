@@ -52,11 +52,8 @@ func mascotCellsFor(frame []string) [][mascotCols]mascotCell {
 
 // renderMascotCell 返回一个单元格的着色半格字符；上下都透明时返回 ""，
 // 由调用方保留底下原有的正文。只有一半透明时不设背景，露出终端底色。
-func renderMascotCell(c mascotCell) string {
-	return renderMascotHalfBlock(mascotPalette[c.top], mascotPalette[c.bottom])
-}
-
-func renderMascotHalfBlock(top, bottom string) string {
+func renderMascotCell(c mascotCell, backdrop string) string {
+	top, bottom := mascotShade(mascotPalette[c.top], backdrop), mascotShade(mascotPalette[c.bottom], backdrop)
 	switch {
 	case top == "" && bottom == "":
 		return ""

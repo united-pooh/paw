@@ -390,7 +390,7 @@ func (m appModel) renderTranscriptRegion(layout tuiLayout) string {
 	if contentFromViewport {
 		content = m.overlayStickyUser(content)
 		if frame, ok := m.mascotFrame(m.animationNow()); ok {
-			content = overlayMascot(content, frame, m.viewport.Width, m.mascotFadeBase())
+			content = overlayMascot(content, frame, m.viewport.Width, m.mascotBackdrop())
 		}
 	}
 	var base string

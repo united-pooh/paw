@@ -9,36 +9,54 @@ import (
 	"github.com/muesli/termenv"
 )
 
-// 团子贴在对话区右下角，画在正文下面：底色优先级为
+// 团子贴在对话区右上角，画在正文下面：底色优先级为
 // 正文自带底色（代码块、选区、高亮行）> 团子 > 无底色。
-// 空白格画半格像素；有字无底色的格保留文字，把团子颜色铺成它的底色。
+// 空白格画半透明的半格像素；有字无底色的格把团子颜色铺成底色，文字统一改用
+// 按底色深浅挑选的深/浅色，去掉原有的颜色和粗细，保证在团子身上看得清。
 
 const (
-	// mascotPixelFade/mascotTintFade 是向终端底色混合的比例：像素淡一些，
-	// 垫在文字下的底色再淡一些，保证文字可读。
-	mascotPixelFade      = 0.45
-	mascotTintFade       = 0.7
-	mascotFallbackFadeBg = "#808080"
+	mascotInkDark  = "#2a1a14"
+	mascotInkLight = "#fff3e6"
+	// mascotOpacity 让团子像半透明地叠在终端底色上，不那么刺眼。
+	mascotOpacity          = 0.7
+	mascotFallbackBackdrop = "#000000"
 )
 
+// mascotShade 把像素色按 mascotOpacity 混向底色；透明像素保持为空。
+func mascotShade(hex, backdrop string) string {
+	if hex == "" {
+		return ""
+	}
+	return interpolateHexColor(hex, backdrop, 1-mascotOpacity)
+}
+
+// mascotBackdrop 是团子混色的底色：主题底色；Terminal 主题没有 RGB 底色时
+// 混向黑色，相当于压低明度。
+func (m appModel) mascotBackdrop() string {
+	if bg := m.styles.Colors.Hex(colorTerminalBackground); strings.HasPrefix(bg, "#") {
+		return bg
+	}
+	return mascotFallbackBackdrop
+}
+
 // mascotCellRender 是团子一个单元格的预渲染结果。glyph 为空表示透明；
-// tint 是该格垫在文字下时的底色 SGR。
+// tint 是该格垫在文字下时的底色加文字色 SGR。
 type mascotCellRender struct {
 	glyph string
 	tint  string
 }
 
 type mascotRenderKey struct {
-	profile termenv.Profile
-	frame   *string
-	fadeBg  string
+	profile  termenv.Profile
+	frame    *string
+	backdrop string
 }
 
 var mascotRenderCache sync.Map // mascotRenderKey -> [][mascotCols]mascotCellRender
 
-func mascotRenderFor(frame []string, fadeBg string) [][mascotCols]mascotCellRender {
+func mascotRenderFor(frame []string, backdrop string) [][mascotCols]mascotCellRender {
 	profile := lipgloss.ColorProfile()
-	key := mascotRenderKey{profile: profile, frame: &frame[0], fadeBg: fadeBg}
+	key := mascotRenderKey{profile: profile, frame: &frame[0], backdrop: backdrop}
 	if cached, ok := mascotRenderCache.Load(key); ok {
 		return cached.([][mascotCols]mascotCellRender)
 	}
@@ -46,66 +64,55 @@ func mascotRenderFor(frame []string, fadeBg string) [][mascotCols]mascotCellRend
 	out := make([][mascotCols]mascotCellRender, len(cells))
 	for y := range cells {
 		for x, cell := range cells[y] {
-			out[y][x] = mascotCellRender{
-				glyph: renderMascotCellFaded(cell, fadeBg),
-				tint:  mascotTintSGR(profile, cell, fadeBg),
-			}
+			out[y][x] = mascotCellRender{glyph: renderMascotCell(cell, backdrop), tint: mascotTintSGR(profile, cell, backdrop)}
 		}
 	}
 	mascotRenderCache.Store(key, out)
 	return out
 }
 
-func renderMascotCellFaded(c mascotCell, fadeBg string) string {
-	top, bottom := mascotPalette[c.top], mascotPalette[c.bottom]
-	if top != "" {
-		top = interpolateHexColor(top, fadeBg, mascotPixelFade)
+// mascotTintSGR 取格内下半像素（下半透明时取上半）混色后的颜色作底色。
+func mascotTintSGR(profile termenv.Profile, c mascotCell, backdrop string) string {
+	color := mascotShade(mascotPalette[c.bottom], backdrop)
+	if color == "" {
+		color = mascotShade(mascotPalette[c.top], backdrop)
 	}
-	if bottom != "" {
-		bottom = interpolateHexColor(bottom, fadeBg, mascotPixelFade)
-	}
-	return renderMascotHalfBlock(top, bottom)
-}
-
-func mascotTintSGR(profile termenv.Profile, c mascotCell, fadeBg string) string {
-	top, bottom := mascotPalette[c.top], mascotPalette[c.bottom]
-	var color string
-	switch {
-	case top == "" && bottom == "":
-		return ""
-	case top == "":
-		color = bottom
-	case bottom == "":
-		color = top
-	default:
-		color = interpolateHexColor(top, bottom, 0.5)
-	}
-	seq := profile.Color(interpolateHexColor(color, fadeBg, mascotTintFade)).Sequence(true)
-	if seq == "" {
+	if color == "" {
 		return ""
 	}
-	return "\x1b[" + seq + "m"
+	ink := mascotInkDark
+	if mascotLuminance(color) < 0.45 {
+		ink = mascotInkLight
+	}
+	bg := profile.Color(color).Sequence(true)
+	fg := profile.Color(ink).Sequence(false)
+	if bg == "" || fg == "" {
+		return ""
+	}
+	return "\x1b[" + bg + ";" + fg + "m"
 }
 
-// mascotOrigin 返回团子左上角在内容区里的行列：底边贴住最后一行，右侧留 1 列。
-func mascotOrigin(frame []string, width, height int) (top, left int) {
-	return height - len(frame)/2, width - 1 - mascotCols
+func mascotLuminance(hex string) float64 {
+	r, g, b := parseHexColor(hex)
+	return (0.2126*float64(r) + 0.7152*float64(g) + 0.0722*float64(b)) / 255
 }
 
-// overlayMascot 把团子叠到 content 右下角，每行宽度保持 width。
-func overlayMascot(content string, frame []string, width int, fadeBg string) string {
+// mascotOrigin 返回团子左上角在内容区里的行列：贴住顶行，右侧留 1 列。
+func mascotOrigin(width int) (top, left int) {
+	return 0, width - 1 - mascotCols
+}
+
+// overlayMascot 把团子叠到 content 右上角，每行宽度保持 width。
+func overlayMascot(content string, frame []string, width int, backdrop string) string {
 	if len(frame) == 0 {
 		return content
 	}
 	lines := strings.Split(content, "\n")
-	top, left := mascotOrigin(frame, width, len(lines))
-	if left < 0 || top < 0 {
+	top, left := mascotOrigin(width)
+	if left < 0 || len(lines) < top+len(frame)/2 {
 		return content
 	}
-	if fadeBg == "" {
-		fadeBg = mascotFallbackFadeBg
-	}
-	render := mascotRenderFor(frame, fadeBg)
+	render := mascotRenderFor(frame, backdrop)
 	for y, row := range render {
 		lines[top+y] = overlayMascotLine(lines[top+y], row, width, left)
 	}
@@ -193,14 +200,29 @@ func overlayMascotLine(line string, row [mascotCols]mascotCellRender, width, lef
 	return b.String()
 }
 
-// writeMascotTinted 给一段文字垫上团子底色；文字自己的重置序列之后补回底色。
+// writeMascotTinted 给一段文字垫上团子底色并统一文字色：去掉原文的 SGR，
+// 超链接等其它控制序列保留。
 func writeMascotTinted(b *strings.Builder, text, tint string) {
 	b.WriteString(tint)
-	for _, reset := range []string{"\x1b[0m", "\x1b[m", "\x1b[49m"} {
-		text = strings.ReplaceAll(text, reset, reset+tint)
+	for len(text) > 0 {
+		i := strings.Index(text, "\x1b[")
+		if i < 0 {
+			b.WriteString(text)
+			break
+		}
+		b.WriteString(text[:i])
+		j := i + 2
+		for j < len(text) && (text[j] >= '0' && text[j] <= '9' || text[j] == ';' || text[j] == ':') {
+			j++
+		}
+		if j < len(text) && text[j] == 'm' {
+			text = text[j+1:]
+			continue
+		}
+		b.WriteString(text[i:j])
+		text = text[j:]
 	}
-	b.WriteString(text)
-	b.WriteString("\x1b[49m")
+	b.WriteString("\x1b[0m")
 }
 
 // mascotUnderCells 逐格记录团子区域下方正文的字形范围、是否空白、是否自带底色。
@@ -269,13 +291,4 @@ func sgrBackgroundActive(sequence string, active bool) bool {
 
 func (c mascotCell) transparent() bool {
 	return mascotPalette[c.top] == "" && mascotPalette[c.bottom] == ""
-}
-
-// mascotFadeBase 是团子颜色混合的目标底色：主题底色；Terminal 主题没有时由
-// overlayMascot 退回中性灰。
-func (m appModel) mascotFadeBase() string {
-	if bg := m.styles.Colors.Hex(colorTerminalBackground); strings.HasPrefix(bg, "#") {
-		return bg
-	}
-	return ""
 }

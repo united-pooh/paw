@@ -33,16 +33,16 @@ func TestMascotFramesAreUniform(t *testing.T) {
 }
 
 func TestRenderMascotCellTransparency(t *testing.T) {
-	if renderMascotCell(mascotCell{'.', '.'}) != "" {
+	if renderMascotCell(mascotCell{'.', '.'}, "#000000") != "" {
 		t.Fatal("fully transparent cell must keep underlying text")
 	}
-	if got := ansi.Strip(renderMascotCell(mascotCell{'O', '.'})); got != "▀" {
+	if got := ansi.Strip(renderMascotCell(mascotCell{'O', '.'}, "#000000")); got != "▀" {
 		t.Fatalf("top-only = %q", got)
 	}
-	if got := ansi.Strip(renderMascotCell(mascotCell{'.', 'K'})); got != "▄" {
+	if got := ansi.Strip(renderMascotCell(mascotCell{'.', 'K'}, "#000000")); got != "▄" {
 		t.Fatalf("bottom-only = %q", got)
 	}
-	if got := ansi.Strip(renderMascotCell(mascotCell{'O', 'W'})); got != "▀" {
+	if got := ansi.Strip(renderMascotCell(mascotCell{'O', 'W'}, "#000000")); got != "▀" {
 		t.Fatalf("both = %q", got)
 	}
 }
