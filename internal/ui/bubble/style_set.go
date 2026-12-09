@@ -17,6 +17,7 @@ type StyleSet struct {
 	ContextCache, ContextUsed, ContextFree, ContextThinking                                                                    lipgloss.Style
 	TerminalInputLabel, TerminalInputText                                                                                      lipgloss.Style
 	Modal, ModalTitle, SelectionFocused, SelectionNormal, SelectionSelected, SelectionFocusedSelected, Unselected              lipgloss.Style
+	SelectionRecommended                                                                                                       lipgloss.Style
 	StatusRunning, StatusSuccess, StatusWarning, StatusError, StatusMuted                                                      lipgloss.Style
 	Notice, NoticeHover                                                                                                        lipgloss.Style
 }
@@ -74,6 +75,7 @@ func NewStyleSet(p theme.Palette) StyleSet {
 		SelectionSelected:        lipgloss.NewStyle().Background(c.LipglossColor(colorBody)).Foreground(surface).Bold(true),
 		SelectionFocusedSelected: lipgloss.NewStyle().Background(c.LipglossColor(colorBody)).Foreground(surface).Bold(true),
 		Unselected:               lipgloss.NewStyle().Foreground(c.LipglossColor(colorUnselectedProvider)).Background(surface),
+		SelectionRecommended:     lipgloss.NewStyle().Background(c.LipglossColor(colorStatusWarning)).Foreground(surface).Bold(true),
 		StatusRunning:            lipgloss.NewStyle().Foreground(c.LipglossColor(colorStatusRunning)).Background(bg).Bold(true),
 		StatusSuccess:            lipgloss.NewStyle().Foreground(c.LipglossColor(colorStatusSuccess)).Background(bg),
 		StatusWarning:            lipgloss.NewStyle().Foreground(c.LipglossColor(colorStatusWarning)).Background(bg),
@@ -88,6 +90,7 @@ func NewStyleSet(p theme.Palette) StyleSet {
 		s.MarkdownCode = s.MarkdownCode.Bold(true)
 		s.SelectionSelected = s.SelectionNormal.Reverse(true).Bold(true)
 		s.SelectionFocusedSelected = s.SelectionSelected
+		s.SelectionRecommended = lipgloss.NewStyle().Foreground(c.LipglossColor(colorStatusWarning)).Reverse(true).Bold(true)
 		s.MarkdownHighlight = lipgloss.NewStyle().Foreground(c.LipglossColor(colorMarkdownHighlight)).Bold(true).Underline(true)
 		s.MarkdownCodeBlockLabel = lipgloss.NewStyle().Foreground(c.LipglossColor(colorSignal)).Bold(true)
 		s.NoticeHover = s.Notice.Reverse(true)

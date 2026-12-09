@@ -36,6 +36,9 @@ type selectionPageState struct {
 	firstVisible    int
 	lastAnswerIndex int
 	errorText       string
+	// confirmed marks a page the user explicitly answered with Enter, which is
+	// distinct from merely visiting it or keeping the recommended default.
+	confirmed bool
 }
 
 type selectionDock struct {
@@ -69,26 +72,41 @@ func newSelectionDock(request selecttool.Request) *selectionDock {
 		input.CharLimit = 0
 		input.Width = 40
 		states[i] = selectionPageState{selected: selected, customInput: input}
-		if question.Mode == selecttool.ModeSingle && len(question.InitialSelectedIDs) > 0 {
-			for optionIndex, option := range question.Options {
-				if option.ID == question.InitialSelectedIDs[0] {
-					states[i].focus.answerIndex = optionIndex
-					states[i].lastAnswerIndex = optionIndex
-					break
+		focusIndex := recommendedOptionIndex(question.Options)
+		if question.Mode == selecttool.ModeSingle {
+			if len(question.InitialSelectedIDs) > 0 {
+				for optionIndex, option := range question.Options {
+					if option.ID == question.InitialSelectedIDs[0] {
+						focusIndex = optionIndex
+						break
+					}
 				}
+			} else if len(question.Options) > 0 {
+				selected[question.Options[focusIndex].ID] = true
 			}
 		}
+		states[i].focus.answerIndex = focusIndex
+		states[i].lastAnswerIndex = focusIndex
 	}
 	d := &selectionDock{request: request.Clone(), questions: questions, questionStates: states}
 	d.loadQuestionState(0)
 	return d
 }
 
+func recommendedOptionIndex(options []selecttool.Option) int {
+	for i, option := range options {
+		if option.Recommended {
+			return i
+		}
+	}
+	return 0
+}
+
 func questionListForUI(r selecttool.Request) []selecttool.Question {
 	if len(r.Questions) > 0 {
 		return append([]selecttool.Question(nil), r.Questions...)
 	}
-	return []selecttool.Question{{Prompt: r.Prompt, Mode: r.Mode, Options: append([]selecttool.Option(nil), r.Options...), InitialSelectedIDs: append([]string(nil), r.InitialSelectedIDs...), MinSelect: r.MinSelect, MaxSelect: r.MaxSelect}}
+	return []selecttool.Question{{Header: r.Header, Prompt: r.Prompt, Mode: r.Mode, Options: append([]selecttool.Option(nil), r.Options...), InitialSelectedIDs: append([]string(nil), r.InitialSelectedIDs...), MinSelect: r.MinSelect, MaxSelect: r.MaxSelect}}
 }
 
 func (d *selectionDock) loadQuestionState(index int) {
@@ -199,11 +217,7 @@ func (d *selectionDock) setFocusPosition(position int) {
 	if d == nil {
 		return
 	}
-	last := len(d.request.Options) + 1
-	if d.request.OptionsOnly {
-		last = maxInt(0, len(d.request.Options)-1)
-	}
-	position = clampInt(position, 0, last)
+	position = clampInt(position, 0, d.lastFocusPosition())
 	switch {
 	case d.request.OptionsOnly || position < len(d.request.Options):
 		d.focus = selectionFocus{kind: selectionFocusAnswer, answerIndex: position}
@@ -223,11 +237,7 @@ func (d *selectionDock) move(delta int) { d.setFocusPosition(d.focusPosition() +
 func (d *selectionDock) home()          { d.setFocusPosition(0) }
 func (d *selectionDock) end() {
 	if d != nil {
-		last := len(d.request.Options) + 1
-		if d.request.OptionsOnly {
-			last = maxInt(0, len(d.request.Options)-1)
-		}
-		d.setFocusPosition(last)
+		d.setFocusPosition(d.lastFocusPosition())
 	}
 }
 
@@ -273,7 +283,7 @@ func (d *selectionDock) selectFocusedAnswer() bool {
 		return true
 	}
 	if d.selectedCount() >= d.request.MaxSelect {
-		d.errorText = fmt.Sprintf("You can select at most %d %s.", d.request.MaxSelect, optionNoun(d.request.MaxSelect))
+		d.errorText = selectionMaxError(d.request.MaxSelect)
 		return false
 	}
 	d.selected[id] = true
@@ -288,9 +298,21 @@ func (d *selectionDock) toggleHighlighted() bool {
 	return d.selectFocusedAnswer()
 }
 
-func (d *selectionDock) submit() (selecttool.Result, bool) {
+// checkFocusedAnswer makes sure the focused answer is part of the selection
+// before Enter advances; unlike Space it never unchecks an answer.
+func (d *selectionDock) checkFocusedAnswer() bool {
+	if d == nil || d.focus.kind != selectionFocusAnswer || len(d.request.Options) == 0 {
+		return false
+	}
+	if d.request.Mode == selecttool.ModeMultiple && d.selected[d.request.Options[d.focus.answerIndex].ID] {
+		return true
+	}
+	return d.selectFocusedAnswer()
+}
+
+func (d *selectionDock) validateSelection() bool {
 	if d == nil {
-		return selecttool.Result{}, false
+		return false
 	}
 	count := d.selectedCount()
 	minSelect := d.request.MinSelect
@@ -298,14 +320,21 @@ func (d *selectionDock) submit() (selecttool.Result, bool) {
 		minSelect = 1
 	}
 	if count < minSelect {
-		d.errorText = fmt.Sprintf("Select at least %d %s.", minSelect, optionNoun(minSelect))
-		return selecttool.Result{}, false
+		d.errorText = fmt.Sprintf("至少选择 %d 项。", minSelect)
+		return false
 	}
 	if count > d.request.MaxSelect {
-		d.errorText = fmt.Sprintf("You can select at most %d %s.", d.request.MaxSelect, optionNoun(d.request.MaxSelect))
-		return selecttool.Result{}, false
+		d.errorText = selectionMaxError(d.request.MaxSelect)
+		return false
 	}
 	d.errorText = ""
+	return true
+}
+
+func (d *selectionDock) submit() (selecttool.Result, bool) {
+	if !d.validateSelection() {
+		return selecttool.Result{}, false
+	}
 	return selecttool.Result{SelectedOptions: d.selectedOptions()}, true
 }
 
@@ -318,7 +347,7 @@ func (d *selectionDock) beginCustomEdit() {
 		return
 	}
 	if d.request.Mode == selecttool.ModeMultiple && d.customLabel == "" && d.selectedCount() >= d.request.MaxSelect {
-		d.errorText = fmt.Sprintf("You can select at most %d %s.", d.request.MaxSelect, optionNoun(d.request.MaxSelect))
+		d.errorText = selectionMaxError(d.request.MaxSelect)
 		return
 	}
 	d.customInput.SetValue(d.customLabel)
@@ -337,11 +366,11 @@ func (d *selectionDock) cancelCustomEdit() {
 func (d *selectionDock) confirmCustom() (selecttool.Result, bool) {
 	label := strings.TrimSpace(d.customInput.Value())
 	if label == "" {
-		d.errorText = "Custom option cannot be empty."
+		d.errorText = "自定义答案不能为空。"
 		return selecttool.Result{}, false
 	}
 	if d.request.Mode == selecttool.ModeMultiple && d.customLabel == "" && d.selectedCount() >= d.request.MaxSelect {
-		d.errorText = fmt.Sprintf("You can select at most %d %s.", d.request.MaxSelect, optionNoun(d.request.MaxSelect))
+		d.errorText = selectionMaxError(d.request.MaxSelect)
 		return selecttool.Result{}, false
 	}
 	d.customLabel = label
@@ -352,11 +381,17 @@ func (d *selectionDock) confirmCustom() (selecttool.Result, bool) {
 	return selecttool.Result{}, false
 }
 
-func optionNoun(count int) string {
-	if count == 1 {
-		return "option"
+func selectionMaxError(maxSelect int) string {
+	return fmt.Sprintf("最多只能选择 %d 项。", maxSelect)
+}
+
+// lastFocusPosition is the index of the final focusable row: the answers,
+// followed by the custom and chat actions unless the request is options-only.
+func (d *selectionDock) lastFocusPosition() int {
+	if d.request.OptionsOnly {
+		return maxInt(0, len(d.request.Options)-1)
 	}
-	return "options"
+	return len(d.request.Options) + 1
 }
 
 func (d *selectionDock) activateFocused() (selecttool.Result, bool) {
@@ -452,6 +487,10 @@ func (m appModel) handleSelectionDockKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			d.reviewFocus = 1
 		case "left", "h":
 			d.leaveReview()
+		case "1":
+			cmd = m.completeSelection(d.reviewResult())
+		case "2":
+			cmd = m.completeSelection(d.reviewCancel())
 		case " ", "space", "enter":
 			if d.reviewFocus == 0 {
 				cmd = m.completeSelection(d.reviewResult())
@@ -468,6 +507,11 @@ func (m appModel) handleSelectionDockKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "enter":
 			d.confirmCustom()
+			if !d.editingCustom {
+				cmd := m.advanceSelection()
+				m.relayout()
+				return m, cmd
+			}
 		case "esc":
 			d.cancelCustomEdit()
 		case "ctrl+c":
@@ -506,22 +550,60 @@ func (m appModel) handleSelectionDockKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case " ", "space":
 		d.activateFocused()
 	case "enter":
-		if len(d.questions) == 1 {
-			if d.focus.kind == selectionFocusChat {
-				cmd = m.completeSelection(d.cancel())
-			} else if result, complete := d.submit(); complete {
-				cmd = m.completeSelection(result)
-			}
-		} else if d.focus.kind == selectionFocusChat {
-			cmd = m.completeSelection(d.cancel())
-		} else {
-			d.activateFocused()
-		}
+		cmd = m.enterSelection()
 	case "esc", "ctrl+c":
 		cmd = m.completeSelection(d.cancel())
+	default:
+		if key := msg.String(); len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+			if position := int(key[0] - '1'); position <= d.lastFocusPosition() {
+				d.setFocusPosition(position)
+				cmd = m.enterSelection()
+			}
+		}
 	}
 	m.relayout()
 	return m, cmd
+}
+
+// enterSelection answers the focused row and moves on: answers are selected
+// and the dock advances, custom starts editing, and chat cancels.
+func (m *appModel) enterSelection() tea.Cmd {
+	d := m.selectionDock
+	switch d.focus.kind {
+	case selectionFocusChat:
+		if d.request.OptionsOnly {
+			return nil
+		}
+		return m.completeSelection(d.cancel())
+	case selectionFocusCustom:
+		d.beginCustomEdit()
+		return nil
+	default:
+		if !d.checkFocusedAnswer() {
+			return nil
+		}
+		return m.advanceSelection()
+	}
+}
+
+// advanceSelection validates the current page, then moves to the next page,
+// the review page after the last one, or completes a single-question request.
+func (m *appModel) advanceSelection() tea.Cmd {
+	d := m.selectionDock
+	if !d.validateSelection() {
+		return nil
+	}
+	d.questionStates[d.questionIndex].confirmed = true
+	switch {
+	case len(d.questions) == 1:
+		result, _ := d.submit()
+		return m.completeSelection(result)
+	case d.questionIndex == len(d.questions)-1:
+		d.enterReview()
+	default:
+		d.moveQuestion(1)
+	}
+	return nil
 }
 func (m *appModel) completeSelection(result selecttool.Result) tea.Cmd {
 	if m.selectionDock == nil || m.selectionBroker == nil {

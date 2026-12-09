@@ -151,7 +151,7 @@ func TestSelectionDockMultipleNavigationDoesNotChangeSelection(t *testing.T) {
 
 func TestSelectionDockSingleHintMatchesNavigationSelection(t *testing.T) {
 	d := newSelectionDock(selectionRequest("x", selecttool.ModeSingle))
-	if got := selectionDockHint(d); strings.Contains(got, "space select") || !strings.Contains(got, "↑↓ select") {
+	if got := selectionDockHint(d); strings.Contains(got, "space") || !strings.Contains(got, "回车 选择") {
 		t.Fatalf("single hint = %q", got)
 	}
 }
@@ -204,7 +204,7 @@ func TestSelectionDockMultipleEnterValidatesMinimumWithoutToggling(t *testing.T)
 	if !got.selectionDock.selected["logs"] {
 		t.Fatal("Enter toggled the focused answer instead of validating")
 	}
-	if got.selectionDock.errorText != "Select at least 2 options." {
+	if got.selectionDock.errorText != "至少选择 2 项。" {
 		t.Fatalf("errorText=%q", got.selectionDock.errorText)
 	}
 	select {
@@ -228,7 +228,7 @@ func TestSelectionDockMultipleSpaceEnforcesMaximumWithoutCompleting(t *testing.T
 	if got.selectionDock == nil || !got.selectionDock.selected["logs"] || got.selectionDock.selected["metrics"] {
 		t.Fatalf("maximum selection state=%#v", got.selectionDock)
 	}
-	if got.selectionDock.errorText != "You can select at most 1 option." {
+	if got.selectionDock.errorText != "最多只能选择 1 项。" {
 		t.Fatalf("errorText=%q", got.selectionDock.errorText)
 	}
 	select {
@@ -306,19 +306,137 @@ func TestSelectionDockSingleInitialPresetEnterSubmits(t *testing.T) {
 	}
 }
 
-func TestSelectionDockSingleEnterWithoutSelectionValidates(t *testing.T) {
+func TestSelectionDockSingleDefaultsToRecommendedThenFirst(t *testing.T) {
+	r := selectionRequest("", selecttool.ModeSingle)
+	d := newSelectionDock(r)
+	if !d.selected["logs"] || len(d.selected) != 1 || d.focus.answerIndex != 0 {
+		t.Fatalf("default without recommendation: selected=%#v focus=%#v", d.selected, d.focus)
+	}
+	r.Options[2].Recommended = true
+	d = newSelectionDock(r)
+	if !d.selected["traces"] || len(d.selected) != 1 || d.focus.answerIndex != 2 {
+		t.Fatalf("default with recommendation: selected=%#v focus=%#v", d.selected, d.focus)
+	}
+	multi := selectionRequest("", selecttool.ModeMultiple)
+	multi.Options[1].Recommended = true
+	d = newSelectionDock(multi)
+	if len(d.selected) != 0 || d.focus.answerIndex != 1 {
+		t.Fatalf("multiple default: selected=%#v focus=%#v", d.selected, d.focus)
+	}
+}
+
+func TestSelectionDockSingleEnterSubmitsDefault(t *testing.T) {
 	m, done := selectionKeyTestModel(t, selectionRequest("", selecttool.ModeSingle))
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	got := next.(appModel)
-	if got.selectionDock == nil || got.selectionDock.errorText != "Select at least 1 option." {
-		t.Fatalf("dock=%#v", got.selectionDock)
+	if next.(appModel).selectionDock != nil {
+		t.Fatal("Enter did not submit default selection")
 	}
 	select {
 	case result := <-done:
-		t.Fatalf("unselected Enter submitted: %#v", result)
-	default:
+		want := []selecttool.SelectedOption{{ID: "logs", Label: "Logs"}}
+		if !reflect.DeepEqual(result.SelectedOptions, want) {
+			t.Fatalf("result=%#v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("submission blocked")
 	}
 }
+
+func batchSelectionRequest() selecttool.Request {
+	options := []selecttool.Option{{ID: "a", Label: "A", Description: "about a", Recommended: true}, {ID: "b", Label: "B", Description: "about b"}, {ID: "c", Label: "C"}}
+	return selecttool.Request{ID: "batch", Questions: []selecttool.Question{
+		{Header: "范围", Prompt: "First", Mode: selecttool.ModeSingle, Options: options, MinSelect: 1, MaxSelect: 1},
+		{Header: "信号", Prompt: "Second", Mode: selecttool.ModeMultiple, Options: options, MinSelect: 0, MaxSelect: 1},
+		{Prompt: "Third", Mode: selecttool.ModeSingle, Options: options, MinSelect: 1, MaxSelect: 1},
+	}}
+}
+
+func TestSelectionDockBatchEnterSelectsAndAdvancesToReview(t *testing.T) {
+	m, done := selectionKeyTestModel(t, batchSelectionRequest())
+	press := func(msg tea.KeyMsg) {
+		next, _ := m.Update(msg)
+		m = next.(appModel)
+	}
+	press(tea.KeyMsg{Type: tea.KeyDown})
+	press(tea.KeyMsg{Type: tea.KeyEnter})
+	d := m.selectionDock
+	if d == nil || d.questionIndex != 1 || d.review {
+		t.Fatalf("Enter did not advance to second question: %#v", d)
+	}
+	if !d.questionStates[0].selected["b"] || !d.questionStates[0].confirmed {
+		t.Fatalf("first answer not recorded: %#v", d.questionStates[0])
+	}
+	press(tea.KeyMsg{Type: tea.KeyEnter})
+	if d.questionIndex != 2 || !d.questionStates[1].selected["a"] {
+		t.Fatalf("multiple Enter did not check focused answer and advance: idx=%d state=%#v", d.questionIndex, d.questionStates[1])
+	}
+	press(tea.KeyMsg{Type: tea.KeyEnter})
+	if !d.review {
+		t.Fatal("Enter on last question did not open review")
+	}
+	plain := ansi.Strip(m.renderSelectionDock(60, 16))
+	for _, want := range []string{"检查你的答案", "● First", "→ B", "● Second", "→ A", "❯ 1. 提交答案", "2. 取消", "✔ 提交"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("review missing %q in %q", want, plain)
+		}
+	}
+	press(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.selectionDock != nil {
+		t.Fatal("review Enter did not submit")
+	}
+	select {
+	case result := <-done:
+		if len(result.Results) != 3 || result.Results[0].SelectedOptions[0].ID != "b" || result.Results[1].SelectedOptions[0].ID != "a" {
+			t.Fatalf("results=%#v", result.Results)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("review submission blocked")
+	}
+}
+
+func TestSelectionDockMultipleEnterAtMaximumDoesNotAdvance(t *testing.T) {
+	m, _ := selectionKeyTestModel(t, batchSelectionRequest())
+	m.selectionDock.moveQuestion(1)
+	m.selectionDock.selected["c"] = true
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	d := next.(appModel).selectionDock
+	if d.questionIndex != 1 || d.selected["a"] || d.errorText != "最多只能选择 1 项。" {
+		t.Fatalf("idx=%d selected=%#v err=%q", d.questionIndex, d.selected, d.errorText)
+	}
+}
+
+func TestSelectionDockNumberKeySelectsAndAdvances(t *testing.T) {
+	m, _ := selectionKeyTestModel(t, batchSelectionRequest())
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
+	d := next.(appModel).selectionDock
+	if d.questionIndex != 1 || !d.questionStates[0].selected["c"] {
+		t.Fatalf("number key: idx=%d state=%#v", d.questionIndex, d.questionStates[0])
+	}
+}
+
+func TestRenderSelectionDockTabsCollapseAndRecommendation(t *testing.T) {
+	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
+	m.selectionDock = newSelectionDock(batchSelectionRequest())
+	plain := ansi.Strip(m.renderSelectionDock(60, 16))
+	for _, want := range []string{"☐ 范围", "☐ 信号", "☐ Q3", "✔ 提交", "❯ 1. A [推荐]", "about a", "  2. B", "3. C", "4. 自定义答案…", "5. 聊聊这个"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("missing %q in %q", want, plain)
+		}
+	}
+	if strings.Contains(plain, "about b") {
+		t.Fatalf("unfocused description was expanded: %q", plain)
+	}
+	if strings.Contains(plain, "还有") || strings.Contains(plain, "selected") {
+		t.Fatalf("noise line rendered without overflow: %q", plain)
+	}
+	m.selectionDock.questionStates[0].confirmed = true
+	m.selectionDock.moveQuestion(1)
+	plain = ansi.Strip(m.renderSelectionDock(60, 16))
+	if !strings.Contains(plain, "☒ 范围") || !strings.Contains(plain, "❯ 1. [ ] A [推荐]") {
+		t.Fatalf("second page=%q", plain)
+	}
+}
+
 func TestSelectionDockConsumesCtrlCAsCancellation(t *testing.T) {
 	b := selecttool.NewBroker()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -344,20 +462,22 @@ func TestRenderSelectionDock(t *testing.T) {
 	m.selectionDock = newSelectionDock(selectionRequest("x", selecttool.ModeMultiple))
 	plain := ansi.Strip(m.renderSelectionDock(60, 14))
 	for _, want := range []string{
-		"QUESTION  MULTIPLE",
 		"Choose signals",
-		"3 answers",
-		"Custom option",
-		"Chat about this",
-		"space toggle",
-		"enter submit",
+		"❯ 1. [ ] Logs",
+		"Application logs",
+		"4. [ ] 自定义答案…",
+		"5. 聊聊这个",
+		"space 勾选",
+		"回车 确认",
 	} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q in %q", want, plain)
 		}
 	}
-	if strings.Contains(plain, "more") {
-		t.Fatalf("ambiguous scroll text in %q", plain)
+	for _, noise := range []string{"QUESTION", "answers", "selected", "max"} {
+		if strings.Contains(plain, noise) {
+			t.Fatalf("noise %q in %q", noise, plain)
+		}
 	}
 }
 
@@ -370,36 +490,13 @@ func TestSelectionDockOptionsOnlyHidesGenericActions(t *testing.T) {
 	m.selectionDock = newSelectionDock(r)
 	m.selectionDock.end()
 	plain := ansi.Strip(m.renderSelectionDock(60, 12))
-	if strings.Contains(plain, "Custom option") || strings.Contains(plain, "Chat about this") {
+	if strings.Contains(plain, "自定义") || strings.Contains(plain, "聊聊") {
 		t.Fatalf("options-only dock exposed generic actions: %q", plain)
 	}
 	if m.selectionDock.focus.kind != selectionFocusAnswer || m.selectionDock.focus.answerIndex != 1 {
 		t.Fatalf("end focus = %#v, want final fixed option", m.selectionDock.focus)
 	}
 }
-func TestRenderSelectionDockBatchProgress(t *testing.T) {
-	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
-	r := selectionRequest("x", selecttool.ModeSingle)
-	r.Questions = []selecttool.Question{
-		{Prompt: "First", Mode: selecttool.ModeSingle, Options: r.Options, MinSelect: 0, MaxSelect: 3},
-		{Prompt: "Second", Mode: selecttool.ModeSingle, Options: r.Options, MinSelect: 0, MaxSelect: 3},
-		{Prompt: "Third", Mode: selecttool.ModeSingle, Options: r.Options, MinSelect: 0, MaxSelect: 3},
-	}
-	m.selectionDock = newSelectionDock(r)
-	m.selectionDock.questionIndex = 1
-	m.selectionDock.loadQuestionState(1)
-	plain := ansi.Strip(m.renderSelectionDock(60, 14))
-	if !strings.Contains(plain, "QUESTION 2/3") {
-		t.Fatalf("missing batch progress in %q", plain)
-	}
-	m.selectionDock.questionIndex = 0
-	m.selectionDock.loadQuestionState(0)
-	plain = ansi.Strip(m.renderSelectionDock(60, 14))
-	if strings.Contains(plain, "QUESTION 0/") {
-		t.Fatalf("non-batch request rendered progress: %q", plain)
-	}
-}
-
 func TestSelectionDockBatchPagesPreserveIndependentSelectionsAndReview(t *testing.T) {
 	r := selecttool.Request{ID: "batch", Questions: []selecttool.Question{
 		{Prompt: "First", Mode: selecttool.ModeMultiple, Options: []selecttool.Option{{ID: "a", Label: "A"}}, MinSelect: 0, MaxSelect: 1},
@@ -494,7 +591,7 @@ func TestSelectionDockTinyTerminalDoesNotOverflow(t *testing.T) {
 	}
 }
 
-func TestSelectionDockSingleCustomReplacesInitialPresetAndRequiresSubmit(t *testing.T) {
+func TestSelectionDockSingleCustomConfirmReplacesPresetAndSubmits(t *testing.T) {
 	r := selectionRequest("", selecttool.ModeSingle)
 	r.MinSelect = 1
 	r.MaxSelect = 1
@@ -502,26 +599,16 @@ func TestSelectionDockSingleCustomReplacesInitialPresetAndRequiresSubmit(t *test
 	m, done := selectionKeyTestModel(t, r)
 	m.selectionDock.focus = selectionFocus{kind: selectionFocusCustom}
 
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	got := next.(appModel)
 	if got.selectionDock == nil || !got.selectionDock.editingCustom {
-		t.Fatalf("Space did not activate custom editing: dock=%#v", got.selectionDock)
+		t.Fatalf("Enter did not activate custom editing: dock=%#v", got.selectionDock)
 	}
 	got.selectionDock.customInput.SetValue("Replacement")
 	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	got = next.(appModel)
-	if got.selectionDock == nil || got.selectionDock.editingCustom || got.selectionDock.selected["logs"] || got.selectionDock.customLabel != "Replacement" {
-		t.Fatalf("custom confirmation state=%#v", got.selectionDock)
-	}
-	select {
-	case result := <-done:
-		t.Fatalf("custom confirmation submitted single selection: %#v", result)
-	default:
-	}
-	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	got = next.(appModel)
 	if got.selectionDock != nil {
-		t.Fatalf("second Enter did not submit custom: dock=%#v", got.selectionDock)
+		t.Fatalf("custom confirmation did not submit: dock=%#v", got.selectionDock)
 	}
 	select {
 	case result := <-done:
@@ -640,7 +727,7 @@ func TestSelectionDockCustomOptionValidatesEmptyAndMax(t *testing.T) {
 	d.focus = selectionFocus{kind: selectionFocusCustom}
 	d.activateFocused()
 	d.customInput.SetValue("Extra")
-	if _, complete := d.confirmCustom(); complete || d.errorText != "You can select at most 1 option." {
+	if _, complete := d.confirmCustom(); complete || d.errorText != "最多只能选择 1 项。" {
 		t.Fatalf("dock=%#v", d)
 	}
 
@@ -648,32 +735,27 @@ func TestSelectionDockCustomOptionValidatesEmptyAndMax(t *testing.T) {
 	d.focus = selectionFocus{kind: selectionFocusCustom}
 	d.activateFocused()
 	d.customInput.SetValue("   ")
-	if _, complete := d.confirmCustom(); complete || d.errorText != "Custom option cannot be empty." {
+	if _, complete := d.confirmCustom(); complete || d.errorText != "自定义答案不能为空。" {
 		t.Fatalf("dock=%#v", d)
 	}
 }
 
-func TestSelectionDockCustomSpaceActivatesAndEnterOnlySubmitsSelection(t *testing.T) {
-	r := selectionRequest("", selecttool.ModeMultiple)
-	r.MinSelect = 1
-	m, done := selectionKeyTestModel(t, r)
-	m.selectionDock.focus = selectionFocus{kind: selectionFocusCustom}
-
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	got := next.(appModel)
-	if got.selectionDock == nil || got.selectionDock.editingCustom {
-		t.Fatalf("Enter activated custom editing or closed dock: dock=%#v", got.selectionDock)
-	}
-
-	next, _ = got.Update(tea.KeyMsg{Type: tea.KeySpace})
-	got = next.(appModel)
-	if got.selectionDock == nil || !got.selectionDock.editingCustom {
-		t.Fatalf("Space did not activate custom editing: dock=%#v", got.selectionDock)
-	}
-	select {
-	case result := <-done:
-		t.Fatalf("custom activation completed selection: %#v", result)
-	default:
+func TestSelectionDockCustomSpaceAndEnterBothStartEditing(t *testing.T) {
+	for _, key := range []tea.KeyMsg{{Type: tea.KeySpace}, {Type: tea.KeyEnter}} {
+		r := selectionRequest("", selecttool.ModeMultiple)
+		r.MinSelect = 1
+		m, done := selectionKeyTestModel(t, r)
+		m.selectionDock.focus = selectionFocus{kind: selectionFocusCustom}
+		next, _ := m.Update(key)
+		got := next.(appModel)
+		if got.selectionDock == nil || !got.selectionDock.editingCustom {
+			t.Fatalf("%v did not activate custom editing: dock=%#v", key, got.selectionDock)
+		}
+		select {
+		case result := <-done:
+			t.Fatalf("custom activation completed selection: %#v", result)
+		default:
+		}
 	}
 }
 
@@ -714,7 +796,7 @@ func TestSelectionDockCustomEditEscPreservesSelectAndCtrlCCancels(t *testing.T) 
 	})
 }
 
-func TestSelectionDockLongListShowsExactRangeAndRemainingCounts(t *testing.T) {
+func TestSelectionDockLongListShowsRemainingCountsOnlyWhenHidden(t *testing.T) {
 	r := selectionRequest("x", selecttool.ModeMultiple)
 	r.Options = nil
 	for i := 0; i < 12; i++ {
@@ -724,31 +806,27 @@ func TestSelectionDockLongListShowsExactRangeAndRemainingCounts(t *testing.T) {
 	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
 	m.selectionDock = newSelectionDock(r)
 	first := ansi.Strip(m.renderSelectionDock(48, 14))
-	if !strings.Contains(first, "12 answers") || !strings.Contains(first, "showing 1-") || !strings.Contains(first, "answers below") {
+	if !strings.Contains(first, "↓ 还有") || strings.Contains(first, "↑ 还有") {
 		t.Fatalf("first page=%q", first)
 	}
-	if !strings.Contains(first, "Custom option") || !strings.Contains(first, "Chat about this") {
+	if !strings.Contains(first, "自定义答案") || !strings.Contains(first, "聊聊这个") {
 		t.Fatalf("fixed actions missing=%q", first)
 	}
 	m.selectionDock.focus = selectionFocus{kind: selectionFocusAnswer, answerIndex: 11}
 	last := ansi.Strip(m.renderSelectionDock(48, 14))
-	if !strings.Contains(last, "answers above") || !strings.Contains(last, "Option 11") {
+	if !strings.Contains(last, "↑ 还有") || strings.Contains(last, "↓ 还有") || !strings.Contains(last, "12. [ ] Option 11") {
 		t.Fatalf("last page=%q", last)
-	}
-	if strings.Contains(last, "more") {
-		t.Fatalf("ambiguous more indicator remains=%q", last)
 	}
 }
 
-func TestSelectionDockSingleSelectedAndFocusRemainDistinct(t *testing.T) {
+func TestSelectionDockSingleFocusMarkerFollowsCursor(t *testing.T) {
 	r := selectionRequest("x", selecttool.ModeSingle)
-	r.InitialSelectedIDs = []string{"logs"}
 	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
 	m.selectionDock = newSelectionDock(r)
-	m.selectionDock.focus = selectionFocus{kind: selectionFocusAnswer, answerIndex: 1}
+	m.selectionDock.move(1)
 	plain := ansi.Strip(m.renderSelectionDock(60, 14))
-	if !strings.Contains(plain, "  [x] Logs") || !strings.Contains(plain, "› [ ] Metrics") {
-		t.Fatalf("selected and focus are not distinct: %q", plain)
+	if !strings.Contains(plain, "  1. Logs") || !strings.Contains(plain, "❯ 2. Metrics") || strings.Contains(plain, "[x]") {
+		t.Fatalf("single focus rendering: %q", plain)
 	}
 }
 
@@ -758,12 +836,12 @@ func TestSelectionDockCustomSelectedAndEditHints(t *testing.T) {
 	m.selectionDock.customLabel = "Saved answer"
 	m.selectionDock.focus = selectionFocus{kind: selectionFocusCustom}
 	plain := ansi.Strip(m.renderSelectionDock(60, 14))
-	if !strings.Contains(plain, "› [x] Custom option  Saved answer") || !strings.Contains(plain, "Chat about this") {
+	if !strings.Contains(plain, "❯ 4. [x] 自定义：Saved answer") || !strings.Contains(plain, "聊聊这个") {
 		t.Fatalf("saved custom state missing: %q", plain)
 	}
 	m.selectionDock.beginCustomEdit()
 	editing := ansi.Strip(m.renderSelectionDock(60, 14))
-	if !strings.Contains(editing, "enter save") || strings.Contains(editing, "enter submit") || !strings.Contains(editing, "Chat about this") {
+	if !strings.Contains(editing, "回车 保存") || strings.Contains(editing, "回车 确认") || !strings.Contains(editing, "聊聊这个") {
 		t.Fatalf("custom edit hints/actions wrong: %q", editing)
 	}
 }
@@ -773,7 +851,12 @@ func TestCurrentLayoutAllowsTallerSelectionDockWithoutChangingInputLimit(t *test
 	selection.ready = true
 	selection.width = 100
 	selection.height = 32
-	selection.selectionDock = newSelectionDock(selectionRequest("x", selecttool.ModeMultiple))
+	tall := selectionRequest("x", selecttool.ModeMultiple)
+	for i := 0; i < 6; i++ {
+		tall.Options = append(tall.Options, selecttool.Option{ID: fmt.Sprintf("extra-%d", i), Label: fmt.Sprintf("Extra %d", i)})
+	}
+	tall.MaxSelect = len(tall.Options)
+	selection.selectionDock = newSelectionDock(tall)
 	selectionLayout := selection.currentLayout()
 	if selectionLayout.inputHeight <= inputMaxVisibleLines {
 		t.Fatalf("selection input height=%d, want above normal max=%d", selectionLayout.inputHeight, inputMaxVisibleLines)
@@ -818,23 +901,17 @@ func TestSelectionDockChatSpaceDoesNotCompleteButEnterCancels(t *testing.T) {
 	}
 }
 
-func TestSelectionDockLongPromptAndDescriptionPreserveStructureAndExactRange(t *testing.T) {
+func TestSelectionDockLongPromptAndDescriptionPreserveStructure(t *testing.T) {
 	r := selectionRequest("x", selecttool.ModeMultiple)
 	r.Prompt = strings.Repeat("long prompt words ", 30)
 	r.Options[0].Description = strings.Repeat("long description words ", 30)
 	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
 	m.selectionDock = newSelectionDock(r)
 	plain := ansi.Strip(m.renderSelectionDock(42, 16))
-	for _, want := range []string{"QUESTION  MULTIPLE", "…", "3 answers  showing 1-", "› [ ] Logs", "↑ 0 answers above", "answers below", "Custom option", "Chat about this", "enter submit"} {
+	for _, want := range []string{"…", "❯ 1. [ ] Logs", "long description words", "↓ 还有", "自定义答案", "聊聊这个", "回车 确认"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q in %q", want, plain)
 		}
-	}
-	if !strings.Contains(plain, "showing 1-1") {
-		t.Fatalf("rendered answer range is not exact: %q", plain)
-	}
-	if !strings.Contains(plain, "› [ ] Logs") || !strings.Contains(plain, "long description words") {
-		t.Fatalf("focused option or wrapped description missing: %q", plain)
 	}
 }
 
@@ -871,7 +948,7 @@ func TestSelectionDockMultilinePromptKeepsAnswersAndActionsVisible(t *testing.T)
 	m.selectionDock = newSelectionDock(r)
 	m.relayout()
 	plain := ansi.Strip(m.View())
-	for _, want := range []string{"批准设计", "需要修改", "Custom option", "Chat about this", "enter submit"} {
+	for _, want := range []string{"批准设计", "需要修改", "自定义答案", "聊聊这个", "回车 选择"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("multiline prompt hid %q in %q", want, plain)
 		}

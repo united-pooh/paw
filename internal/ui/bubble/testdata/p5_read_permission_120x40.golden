@@ -25,16 +25,16 @@
                                                                             │
                                                                             │
                                                                             │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │───────────────────────────────────────────
 ────────────────────────────────────────────────────────────────────────────│
- QUESTION  SINGLE                                      selected 0 / max 1   │
  Read requests access outside the workspace:                                │
- /Users/example/shared/architecture.md                                      │───────────────────────────────────────────
- 2 answers  showing 1-2  choose 1                                           │
- › [ ] Allow once                                                           │
-       Allow only this exact Read path for this tool call.                  │
-   [ ] Deny                                                                 │
-       Return a normal tool error without reading the file.                 │
- ↑ 0 answers above                                      ↓ 0 answers below   │
- ────────────────────────────────────────────────────────────────────────   │
- ↑↓ select  enter submit  esc cancel                                        │
+ /Users/example/shared/architecture.md                                      │
+                                                                            │
+ ❯ 1. Allow once                                                            │
+      Allow only this exact Read path for this tool call.                   │
+   2. Deny                                                                  │
+ 回车 选择  ↑↓ 移动  esc 取消                                               │
  聊天 · 上下文 ░░░░░░░░░░░░░░░  — · — / 131k  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ ┴─────────────  go-code  dev  ──────────────

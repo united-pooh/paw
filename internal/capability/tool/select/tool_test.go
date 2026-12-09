@@ -24,6 +24,8 @@ func TestToolMetadata(t *testing.T) {
 		"open-ended questions",
 		"determine yourself",
 		"questions array",
+		"recommended",
+		"header",
 	} {
 		if !strings.Contains(x.Description(), phrase) {
 			t.Fatalf("Description() missing %q: %q", phrase, x.Description())

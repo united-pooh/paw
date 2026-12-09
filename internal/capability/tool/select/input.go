@@ -11,6 +11,7 @@ type toolInput struct {
 }
 
 type toolQuestion struct {
+	Header             string    `json:"header"`
 	Prompt             string    `json:"prompt"`
 	Mode               Mode      `json:"mode"`
 	Options            []Option  `json:"options"`
@@ -50,6 +51,7 @@ func decodeQuestion(in toolQuestion) (Request, error) {
 	if len(in.Options) == 0 {
 		return Request{}, fmt.Errorf("options must contain at least one option")
 	}
+	recommended := 0
 	ids := make(map[string]struct{}, len(in.Options))
 	options := append([]Option(nil), in.Options...)
 	for i := range options {
@@ -69,9 +71,15 @@ func decodeQuestion(in toolQuestion) (Request, error) {
 			return Request{}, fmt.Errorf("duplicate option id: %s", options[i].ID)
 		}
 		ids[options[i].ID] = struct{}{}
+		if options[i].Recommended {
+			recommended++
+		}
+	}
+	if recommended > 1 {
+		return Request{}, fmt.Errorf("at most one option may be recommended")
 	}
 
-	request := Request{Prompt: in.Prompt, Mode: in.Mode, Options: options}
+	request := Request{Header: strings.TrimSpace(in.Header), Prompt: in.Prompt, Mode: in.Mode, Options: options}
 	if in.Mode == ModeSingle {
 		// Tool-call generators may serialize every optional schema property. Treat
 		// empty multiple-mode values as omitted instead of rejecting an otherwise

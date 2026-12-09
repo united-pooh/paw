@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-const questionInputSchema = `{"type":"object","properties":{"questions":{"type":"array","minItems":1,"items":{"type":"object","properties":{"prompt":{"type":"string"},"mode":{"type":"string","enum":["single","multiple"]},"options":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string","not":{"const":"custom_option"}},"label":{"type":"string"},"description":{"type":"string"}},"required":["id","label"]}},"initial_selected_id":{"type":"string"},"initial_selected_ids":{"type":"array","items":{"type":"string"}},"min_select":{"type":"integer","minimum":0},"max_select":{"type":"integer","minimum":0}},"required":["prompt","mode","options"]}}},"required":["questions"]}`
+const questionInputSchema = `{"type":"object","properties":{"questions":{"type":"array","minItems":1,"items":{"type":"object","properties":{"header":{"type":"string","maxLength":12},"prompt":{"type":"string"},"mode":{"type":"string","enum":["single","multiple"]},"options":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string","not":{"const":"custom_option"}},"label":{"type":"string"},"description":{"type":"string"},"recommended":{"type":"boolean"}},"required":["id","label"]}},"initial_selected_id":{"type":"string"},"initial_selected_ids":{"type":"array","items":{"type":"string"}},"min_select":{"type":"integer","minimum":0},"max_select":{"type":"integer","minimum":0}},"required":["prompt","mode","options"]}}},"required":["questions"]}`
 
 type Tool struct{ broker *Broker }
 
 func New(broker *Broker) *Tool { return &Tool{broker: broker} }
 func (*Tool) Name() string     { return "question" }
 func (*Tool) Description() string {
-	return "Ask the user one or more structured single- or multiple-choice questions in the main TUI, one at a time, and wait for the answers. When you need the user to choose among two or more concrete options, prefer this tool instead of writing an A/B/C list or asking the question in normal assistant text. Pass every question that must be asked in a single call via the questions array (each with its own prompt/mode/options); the UI shows them in order and the result is an array aligned with the input. Use single mode when exactly one choice is needed and multiple mode when several choices may be selected. Provide short, distinct option labels and use descriptions for consequences or trade-offs. Do not use this tool for open-ended questions, rhetorical questions, confirmations with no meaningful alternatives, or information you can determine yourself."
+	return "Ask the user one or more structured single- or multiple-choice questions in the main TUI, one at a time, and wait for the answers. When you need the user to choose among two or more concrete options, prefer this tool instead of writing an A/B/C list or asking the question in normal assistant text. Pass every question that must be asked in a single call via the questions array (each with its own prompt/mode/options); the UI shows them in order and the result is an array aligned with the input. Use single mode when exactly one choice is needed and multiple mode when several choices may be selected. Give each question a short header (at most 12 characters) naming its topic. Provide short, distinct option labels and use descriptions for consequences or trade-offs. Put the option you recommend first and set recommended: true on it (at most one per question). Do not use this tool for open-ended questions, rhetorical questions, confirmations with no meaningful alternatives, or information you can determine yourself."
 }
 func (*Tool) InputSchema() json.RawMessage { return json.RawMessage(questionInputSchema) }
 func (t *Tool) Run(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -32,7 +32,7 @@ func (t *Tool) Run(ctx context.Context, raw json.RawMessage) (string, error) {
 	request := Request{Questions: make([]Question, len(questions))}
 	for i, question := range questions {
 		request.Questions[i] = Question{
-			Prompt: question.Prompt, Mode: question.Mode, Options: question.Options,
+			Header: question.Header, Prompt: question.Prompt, Mode: question.Mode, Options: question.Options,
 			InitialSelectedIDs: question.InitialSelectedIDs,
 			MinSelect:          question.MinSelect, MaxSelect: question.MaxSelect,
 		}

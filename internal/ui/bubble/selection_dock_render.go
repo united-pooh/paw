@@ -8,25 +8,55 @@ import (
 	selecttool "paw/internal/capability/tool/select"
 )
 
-const selectionDockMaxVisibleLines = 16
+const (
+	selectionDockMaxVisibleLines = 16
+	selectionRecommendedBadge    = "[推荐]"
+	selectionTabMaxCells         = 12
+	// Review page rows outside the per-question summaries: tabs, title, two
+	// spacer rows, the two actions and the hint.
+	selectionReviewStructuralRows = 7
+)
+
+type selectionAnswerRow struct {
+	head        string
+	recommended bool
+	details     []string
+}
+
+func (d *selectionDock) showTabs() bool {
+	return len(d.questions) > 1 || (len(d.questions) == 1 && strings.TrimSpace(d.questions[0].Header) != "")
+}
+
+// structuralRows counts the question page rows that are not prompt or answer
+// rows: optional tabs, the spacer above the answers, custom/chat and the hint.
+func (d *selectionDock) structuralRows() int {
+	rows := 2
+	if d.showTabs() {
+		rows++
+	}
+	if !d.request.OptionsOnly {
+		rows += 2
+	}
+	return rows
+}
 
 func (d *selectionDock) preferredHeight(width int) int {
 	if d == nil {
 		return inputMinVisibleLines
 	}
+	if d.review {
+		return clampInt(selectionReviewStructuralRows+2*len(d.questions), 1, selectionDockMaxVisibleLines)
+	}
 	width = maxInt(1, width)
 	promptLines := wrapStyledCellText(sanitizeTerminalText(d.request.Prompt), width)
 	promptHeight := minInt(3, maxInt(1, len(promptLines)))
-	_, answerHeights := selectionAnswerRows(d, width)
-	answerHeight := 0
-	for _, optionHeight := range answerHeights {
-		answerHeight += maxInt(1, optionHeight)
+	// Only the focused answer expands its description. Reserve room for the
+	// tallest one so moving the cursor does not resize the dock.
+	tallestDetails := 0
+	for _, row := range selectionAnswerRows(d, width) {
+		tallestDetails = maxInt(tallestDetails, len(row.details))
 	}
-	structuralRows := 7
-	if d.request.OptionsOnly {
-		structuralRows = 5
-	}
-	height := structuralRows + promptHeight + answerHeight
+	height := d.structuralRows() + promptHeight + len(d.request.Options) + tallestDetails
 	return clampInt(height, 1, selectionDockMaxVisibleLines)
 }
 
@@ -41,61 +71,167 @@ func (m appModel) renderSelectionDock(width, height int) string {
 		return renderQuestionReview(m, d, width, height)
 	}
 
-	// The normal dock has seven structural rows; fixed-option policy prompts
-	// omit Custom and Chat and therefore need only five.
-	structuralRows := 7
-	if d.request.OptionsOnly {
-		structuralRows = 5
-	}
+	structuralRows := d.structuralRows()
 	promptBudget := maxInt(1, minInt(3, height-(structuralRows+3)))
 	promptLines := limitedWrappedLines(sanitizeTerminalText(d.request.Prompt), width, promptBudget)
-	answerLines, answerHeights := selectionAnswerRows(d, width)
+	rows := selectionAnswerRows(d, width)
+	heights := make([]int, len(rows))
+	for i, row := range rows {
+		heights[i] = 1
+		if d.isFocusedAnswer(i) {
+			heights[i] += len(row.details)
+		}
+	}
 	answerBudget := maxInt(0, height-structuralRows-len(promptLines))
-	start, end := d.visibleRange(answerHeights, answerBudget)
-	if start == end && answerBudget > 0 && len(answerLines) > 0 {
-		// A focused option may be taller than the available viewport because its
-		// description is fully wrapped. Keep the option in the visible range and
-		// render as many of its rows as fit; the next render after scrolling can
-		// expose the remaining rows without hiding the focused answer entirely.
-		focused := d.answerIndexForScroll(len(answerLines))
+	start, end := d.visibleRange(heights, answerBudget)
+	overflow := start > 0 || end < len(rows)
+	if overflow {
+		start, end = d.visibleRange(heights, answerBudget-1)
+		answerBudget--
+	}
+	if start == end && answerBudget > 0 && len(rows) > 0 {
+		// A focused option may be taller than the viewport because its
+		// description is fully wrapped. Keep it visible and clip its details.
+		focused := d.answerIndexForScroll(len(rows))
 		start, end = focused, focused+1
 	}
 
-	title := "QUESTION  " + strings.ToUpper(string(d.request.Mode))
-	if len(d.questions) > 1 {
-		title = fmt.Sprintf("QUESTION %d/%d  %s", d.questionIndex+1, len(d.questions), strings.ToUpper(string(d.request.Mode)))
-	}
-	selectionSummary := fmt.Sprintf("selected %d / max %d", d.selectedCount(), d.request.MaxSelect)
-	title = alignSelectionDockEnds(title, selectionSummary, width)
-
 	lines := make([]string, 0, height)
-	lines = append(lines, m.styles.LabelTool.Render(truncateStyledCellLine(title, width)))
-	for _, line := range promptLines {
-		lines = append(lines, m.styles.Body.Render(truncateStyledCellLine(line, width)))
+	if d.showTabs() {
+		lines = append(lines, renderQuestionTabs(m, d, width))
 	}
-	lines = append(lines, m.styles.StatusMuted.Render(truncateStyledCellLine(answerStatusLine(d, start, end), width)))
+	for _, line := range promptLines {
+		lines = append(lines, m.styles.Body.Bold(true).Render(truncateStyledCellLine(line, width)))
+	}
+	lines = append(lines, "")
 	answerRowsUsed := 0
-	for i := start; i < end; i++ {
-		for rowIndex, row := range answerLines[i] {
+	for i := start; i < end && answerRowsUsed < answerBudget; i++ {
+		lines = append(lines, renderSelectionAnswerHead(m, d, i, rows[i], width))
+		answerRowsUsed++
+		if !d.isFocusedAnswer(i) {
+			continue
+		}
+		for _, detail := range rows[i].details {
 			if answerRowsUsed >= answerBudget {
 				break
 			}
-			style := selectionItemStyle(m.styles, d.focus.kind == selectionFocusAnswer && d.focus.answerIndex == i, d.selected[d.request.Options[i].ID])
-			if rowIndex > 0 {
-				style = m.styles.StatusMuted
-			}
-			lines = append(lines, style.Render(truncateStyledCellLine(row, width)))
+			lines = append(lines, m.styles.StatusMuted.Render(truncateStyledCellLine(detail, width)))
 			answerRowsUsed++
 		}
 	}
-
-	lines = append(lines, m.styles.StatusMuted.Render(truncateStyledCellLine(answerScrollLine(start, end, len(d.request.Options), width), width)))
-	lines = append(lines, m.styles.StatusMuted.Render(strings.Repeat("─", width)))
+	if overflow {
+		lines = append(lines, m.styles.StatusMuted.Render(selectionOverflowLine(start, end, len(rows), width)))
+	}
 	if !d.request.OptionsOnly {
 		lines = append(lines, renderSelectionCustomAction(m, d, width))
 		lines = append(lines, renderSelectionChatAction(m, d, width))
 	}
-	hint := selectionDockHint(d)
+	if d.errorText != "" {
+		lines = append(lines, m.styles.StatusError.Render(truncateStyledCellLine(d.errorText, width)))
+	} else {
+		lines = append(lines, m.styles.InputHint.Render(truncateStyledCellLine(selectionDockHint(d), width)))
+	}
+	return fitStyledRect(strings.Join(lines, "\n"), width, height)
+}
+
+func (d *selectionDock) isFocusedAnswer(index int) bool {
+	return d.focus.kind == selectionFocusAnswer && d.focus.answerIndex == index
+}
+
+func selectionHeaderLabel(d *selectionDock, index int) string {
+	header := strings.TrimSpace(sanitizeTerminalText(d.questions[index].Header))
+	if header == "" {
+		header = fmt.Sprintf("Q%d", index+1)
+	}
+	return truncateStyledCellLine(header, selectionTabMaxCells)
+}
+
+// renderQuestionTabs draws the page strip. When it does not fit, tabs farthest
+// from the active one are dropped first so the current page stays visible.
+func renderQuestionTabs(m appModel, d *selectionDock, width int) string {
+	type tab struct {
+		text   string
+		active bool
+	}
+	tabs := make([]tab, 0, len(d.questions)+1)
+	for i := range d.questions {
+		mark := "☐"
+		if d.questionStates[i].confirmed {
+			mark = "☒"
+		}
+		tabs = append(tabs, tab{text: " " + mark + " " + selectionHeaderLabel(d, i) + " ", active: !d.review && i == d.questionIndex})
+	}
+	active := d.questionIndex
+	if len(d.questions) > 1 {
+		tabs = append(tabs, tab{text: " ✔ 提交 ", active: d.review})
+		if d.review {
+			active = len(tabs) - 1
+		}
+	}
+	prefix, suffix := "", ""
+	if len(d.questions) > 1 {
+		prefix, suffix = "← ", " →"
+	}
+	first, last := 0, len(tabs)-1
+	total := func() int {
+		cells := terminalCellWidth(prefix) + terminalCellWidth(suffix)
+		for i := first; i <= last; i++ {
+			cells += terminalCellWidth(tabs[i].text)
+			if i > first {
+				cells++
+			}
+		}
+		return cells
+	}
+	for total() > width && first < last {
+		if active-first > last-active {
+			first++
+		} else {
+			last--
+		}
+	}
+	parts := make([]string, 0, last-first+1)
+	for i := first; i <= last; i++ {
+		style := m.styles.SelectionNormal
+		if tabs[i].active {
+			style = m.styles.SelectionSelected
+		}
+		parts = append(parts, style.Render(tabs[i].text))
+	}
+	line := m.styles.StatusMuted.Render(prefix) + strings.Join(parts, " ") + m.styles.StatusMuted.Render(suffix)
+	return truncateStyledCellLine(line, width)
+}
+
+func renderQuestionReview(m appModel, d *selectionDock, width, height int) string {
+	lines := []string{
+		renderQuestionTabs(m, d, width),
+		m.styles.Body.Bold(true).Render(truncateStyledCellLine("检查你的答案", width)),
+		"",
+	}
+	budget := maxInt(0, height-selectionReviewStructuralRows)
+	for i, question := range d.questions {
+		if budget < 2 {
+			break
+		}
+		prompt := strings.Join(strings.Fields(sanitizeTerminalText(question.Prompt)), " ")
+		lines = append(lines, m.styles.Body.Render(truncateStyledCellLine("● "+prompt, width)))
+		if labels := selectionStateLabels(question, &d.questionStates[i]); len(labels) > 0 {
+			lines = append(lines, m.styles.StatusSuccess.Render(truncateStyledCellLine("  → "+strings.Join(labels, "、"), width)))
+		} else {
+			lines = append(lines, m.styles.StatusMuted.Render(truncateStyledCellLine("  → （未选择）", width)))
+		}
+		budget -= 2
+	}
+	lines = append(lines, "")
+	for i, label := range []string{"提交答案", "取消"} {
+		focused := d.reviewFocus == i
+		style := m.styles.SelectionNormal
+		if focused {
+			style = m.styles.SelectionFocused
+		}
+		lines = append(lines, style.Render(truncateStyledCellLine(selectionRowPrefix(focused, i+1, 1)+label, width)))
+	}
+	hint := "回车 确认  ↑↓ 移动  ← 返回  esc 取消"
 	if d.errorText != "" {
 		lines = append(lines, m.styles.StatusError.Render(truncateStyledCellLine(d.errorText, width)))
 	} else {
@@ -104,61 +240,17 @@ func (m appModel) renderSelectionDock(width, height int) string {
 	return fitStyledRect(strings.Join(lines, "\n"), width, height)
 }
 
-func renderQuestionReview(m appModel, d *selectionDock, width, height int) string {
-	lines := []string{m.styles.LabelTool.Render(truncateStyledCellLine("QUESTION REVIEW", width))}
-	budget := maxInt(1, height-5)
-	for i, question := range d.questions {
-		if budget <= 0 {
-			break
-		}
-		lines = append(lines, m.styles.Body.Render(truncateStyledCellLine(fmt.Sprintf("Q%d  %s", i+1, sanitizeTerminalText(question.Prompt)), width)))
-		budget--
-		state := &d.questionStates[i]
-		selected := 0
-		for _, option := range question.Options {
-			if state.selected[option.ID] && budget > 0 {
-				lines = append(lines, m.styles.SelectionSelected.Render(truncateStyledCellLine("    ✓ "+option.Label, width)))
-				budget--
-				selected++
-			}
-		}
-		if label := strings.TrimSpace(state.customLabel); label != "" && budget > 0 {
-			lines = append(lines, m.styles.SelectionSelected.Render(truncateStyledCellLine("    ✓ "+label, width)))
-			budget--
-			selected++
-		}
-		if selected == 0 && budget > 0 {
-			lines = append(lines, m.styles.StatusMuted.Render(truncateStyledCellLine("    (no selection)", width)))
-			budget--
+func selectionStateLabels(question selecttool.Question, state *selectionPageState) []string {
+	labels := make([]string, 0, len(state.selected)+1)
+	for _, option := range question.Options {
+		if state.selected[option.ID] {
+			labels = append(labels, sanitizeTerminalText(option.Label))
 		}
 	}
-	if budget > 0 {
-		lines = append(lines, m.styles.StatusMuted.Render(strings.Repeat("─", width)))
-		budget--
+	if label := strings.TrimSpace(state.customLabel); label != "" {
+		labels = append(labels, sanitizeTerminalText(label))
 	}
-	for i, label := range []string{"Submit", "Cancel"} {
-		if budget <= 0 {
-			break
-		}
-		prefix := "  "
-		if d.reviewFocus == i {
-			prefix = "› "
-		}
-		style := m.styles.SelectionNormal
-		if d.reviewFocus == i {
-			style = m.styles.SelectionFocused
-		}
-		lines = append(lines, style.Render(truncateStyledCellLine(prefix+"[ "+label+" ]", width)))
-		budget--
-	}
-	hint := "↑↓ move  space/enter confirm  ← back"
-	if d.errorText != "" {
-		hint = d.errorText
-	}
-	if budget > 0 {
-		lines = append(lines, m.styles.InputHint.Render(truncateStyledCellLine(hint, width)))
-	}
-	return fitStyledRect(strings.Join(lines, "\n"), width, height)
+	return labels
 }
 
 func limitedWrappedLines(text string, width, budget int) []string {
@@ -177,125 +269,138 @@ func limitedWrappedLines(text string, width, budget int) []string {
 	return lines
 }
 
-func selectionItemStyle(styles StyleSet, focused, selected bool) lipgloss.Style {
-	if focused && selected {
-		return styles.SelectionFocusedSelected
-	}
+// selectionRowPrefix renders the cursor and the row number. Numbers are padded
+// to the widest one so labels stay aligned past nine rows.
+func selectionRowPrefix(focused bool, number, numberWidth int) string {
+	cursor := "  "
 	if focused {
-		return styles.SelectionFocused
+		cursor = "❯ "
 	}
-	if selected {
-		return styles.SelectionSelected
-	}
-	return styles.SelectionNormal
+	return cursor + fmt.Sprintf("%*d. ", numberWidth, number)
 }
 
-func wrapSelectionDescription(text string, width int) []string {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil
+func selectionCheckbox(checked bool) string {
+	if checked {
+		return "[x] "
 	}
-	return wrapStyledCellText(text, maxInt(1, width))
+	return "[ ] "
 }
 
-func selectionAnswerRows(d *selectionDock, width int) ([][]string, []int) {
-	rows := make([][]string, len(d.request.Options))
-	heights := make([]int, len(d.request.Options))
+func (d *selectionDock) rowNumberWidth() int {
+	rows := len(d.request.Options)
+	if !d.request.OptionsOnly {
+		rows += 2
+	}
+	return len(fmt.Sprint(maxInt(1, rows)))
+}
+
+func selectionAnswerRows(d *selectionDock, width int) []selectionAnswerRow {
+	rows := make([]selectionAnswerRow, len(d.request.Options))
+	numberWidth := d.rowNumberWidth()
 	for i, option := range d.request.Options {
-		focusMark := "  "
-		if d.focus.kind == selectionFocusAnswer && d.focus.answerIndex == i {
-			focusMark = "› "
+		prefix := selectionRowPrefix(d.isFocusedAnswer(i), i+1, numberWidth)
+		if d.request.Mode == selecttool.ModeMultiple {
+			prefix += selectionCheckbox(d.selected[option.ID])
 		}
-		selectedMark := "[ ] "
-		if d.selected[option.ID] {
-			selectedMark = "[x] "
+		labelWidth := width - terminalCellWidth(prefix)
+		if option.Recommended {
+			labelWidth -= terminalCellWidth(selectionRecommendedBadge) + 1
 		}
-		prefix := focusMark + selectedMark
-		labelWidth := maxInt(1, width-terminalCellWidth(prefix))
-		optionRows := []string{prefix + truncateStyledCellLine(sanitizeTerminalText(option.Label), labelWidth)}
+		row := selectionAnswerRow{
+			head:        prefix + truncateStyledCellLine(sanitizeTerminalText(option.Label), maxInt(1, labelWidth)),
+			recommended: option.Recommended,
+		}
 		if description := strings.TrimSpace(sanitizeTerminalText(option.Description)); description != "" {
 			indent := strings.Repeat(" ", terminalCellWidth(prefix))
-			descriptionWidth := maxInt(1, width-terminalCellWidth(indent))
-			for _, line := range wrapSelectionDescription(description, descriptionWidth) {
-				optionRows = append(optionRows, indent+line)
+			for _, line := range wrapStyledCellText(description, maxInt(1, width-terminalCellWidth(indent))) {
+				row.details = append(row.details, indent+line)
 			}
 		}
-		rows[i] = optionRows
-		heights[i] = len(optionRows)
+		rows[i] = row
 	}
-	return rows, heights
+	return rows
 }
 
-func answerStatusLine(d *selectionDock, start, end int) string {
-	total := len(d.request.Options)
-	rangeText := "showing 0-0"
-	if end > start {
-		rangeText = fmt.Sprintf("showing %d-%d", start+1, end)
+func selectionAnswerStyle(m appModel, d *selectionDock, index int) lipgloss.Style {
+	if d.isFocusedAnswer(index) {
+		return m.styles.SelectionFocused
 	}
-	constraint := "choose any number"
-	if d.request.Mode == selecttool.ModeSingle {
-		constraint = "choose 1"
-	} else {
-		switch {
-		case d.request.MinSelect > 0 && d.request.MinSelect == d.request.MaxSelect:
-			constraint = fmt.Sprintf("choose exactly %d", d.request.MinSelect)
-		case d.request.MinSelect > 0:
-			constraint = fmt.Sprintf("choose %d-%d", d.request.MinSelect, d.request.MaxSelect)
-		case d.request.MaxSelect < total:
-			constraint = fmt.Sprintf("choose up to %d", d.request.MaxSelect)
-		}
+	if d.request.Mode == selecttool.ModeSingle && d.selected[d.request.Options[index].ID] {
+		return m.styles.SelectionFocused
 	}
-	return fmt.Sprintf("%d answers  %s  %s", total, rangeText, constraint)
+	return m.styles.SelectionNormal
 }
 
-func answerScrollLine(start, end, total, width int) string {
-	above := fmt.Sprintf("↑ %d answers above", start)
-	below := fmt.Sprintf("↓ %d answers below", maxInt(0, total-end))
+func renderSelectionAnswerHead(m appModel, d *selectionDock, index int, row selectionAnswerRow, width int) string {
+	style := selectionAnswerStyle(m, d, index)
+	line := style.Render(row.head)
+	if row.recommended {
+		line += style.Render(" ") + m.styles.SelectionRecommended.Render(selectionRecommendedBadge)
+	}
+	return truncateStyledCellLine(line, width)
+}
+
+func selectionOverflowLine(start, end, total, width int) string {
+	above, below := "", ""
+	if start > 0 {
+		above = fmt.Sprintf("↑ 还有 %d 项", start)
+	}
+	if hidden := total - end; hidden > 0 {
+		below = fmt.Sprintf("↓ 还有 %d 项", hidden)
+	}
+	if above == "" {
+		return strings.Repeat(" ", maxInt(0, width-terminalCellWidth(below))) + below
+	}
 	return alignSelectionDockEnds(above, below, width)
 }
 
 func renderSelectionCustomAction(m appModel, d *selectionDock, width int) string {
-	focusMark := "  "
-	if d.focus.kind == selectionFocusCustom {
-		focusMark = "› "
+	focused := d.focus.kind == selectionFocusCustom
+	line := selectionRowPrefix(focused, len(d.request.Options)+1, d.rowNumberWidth())
+	if d.request.Mode == selecttool.ModeMultiple {
+		line += selectionCheckbox(strings.TrimSpace(d.customLabel) != "")
 	}
-	selectedMark := "[ ] "
-	if strings.TrimSpace(d.customLabel) != "" {
-		selectedMark = "[x] "
+	switch {
+	case d.editingCustom:
+		line += "自定义："
+		d.customInput.Width = maxInt(1, width-terminalCellWidth(line))
+		line += d.customInput.View()
+	case d.customLabel != "":
+		line += "自定义：" + sanitizeTerminalText(d.customLabel)
+	default:
+		line += "自定义答案…"
 	}
-	line := focusMark + selectedMark + "Custom option"
-	if d.editingCustom {
-		prefix := line + "  "
-		d.customInput.Width = maxInt(1, width-terminalCellWidth(prefix))
-		line = prefix + d.customInput.View()
-	} else if d.customLabel != "" {
-		line += "  " + sanitizeTerminalText(d.customLabel)
-	}
-	style := m.styles.Unselected
-	if d.focus.kind == selectionFocusCustom {
+	style := m.styles.SelectionNormal
+	if focused || (d.request.Mode == selecttool.ModeSingle && d.customLabel != "") {
 		style = m.styles.SelectionFocused
 	}
 	return style.Render(truncateStyledCellLine(line, width))
 }
 
 func renderSelectionChatAction(m appModel, d *selectionDock, width int) string {
-	prefix := "  ◌ "
-	style := m.styles.Unselected
-	if d.focus.kind == selectionFocusChat {
-		prefix = "› ◌ "
+	focused := d.focus.kind == selectionFocusChat
+	style := m.styles.SelectionNormal
+	if focused {
 		style = m.styles.SelectionFocused
 	}
-	return style.Render(truncateStyledCellLine(prefix+"Chat about this", width))
+	line := selectionRowPrefix(focused, len(d.request.Options)+2, d.rowNumberWidth()) + "聊聊这个"
+	return style.Render(truncateStyledCellLine(line, width))
 }
 
 func selectionDockHint(d *selectionDock) string {
 	if d.editingCustom {
-		return "enter save  esc stop editing  ctrl+c cancel"
+		return "回车 保存  esc 停止编辑  ctrl+c 取消"
 	}
-	if d.request.Mode == selecttool.ModeMultiple {
-		return "↑↓ move  space toggle  enter submit  esc cancel"
+	switch {
+	case d.request.Mode == selecttool.ModeMultiple && len(d.questions) > 1:
+		return "space 勾选  回车 确认  ↑↓ 移动  ←→ 切题  esc 取消"
+	case d.request.Mode == selecttool.ModeMultiple:
+		return "space 勾选  回车 确认  ↑↓ 移动  esc 取消"
+	case len(d.questions) > 1:
+		return "回车 选择  ↑↓ 移动  ←→ 切题  esc 取消"
+	default:
+		return "回车 选择  ↑↓ 移动  esc 取消"
 	}
-	return "↑↓ select  enter submit  esc cancel"
 }
 
 func alignSelectionDockEnds(left, right string, width int) string {

@@ -126,6 +126,7 @@ func TestDecodeInputRejectsInvalidRequests(t *testing.T) {
 		{"max high", wrapQuestions(`{"prompt":"Pick","mode":"multiple","options":[{"id":"a","label":"A"}],"max_select":2}`), "questions[0]: max_select must be between 0 and 1"},
 		{"bounds", wrapQuestions(`{"prompt":"Pick","mode":"multiple","options":[{"id":"a","label":"A"}],"min_select":1,"max_select":0}`), "questions[0]: min_select must not exceed max_select"},
 		{"initial above max", wrapQuestions(`{"prompt":"Pick","mode":"multiple","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"initial_selected_ids":["a","b"],"max_select":1}`), "questions[0]: initial selection count 2 exceeds max_select 1"},
+		{"two recommended", wrapQuestions(`{"prompt":"Pick","mode":"single","options":[{"id":"a","label":"A","recommended":true},{"id":"b","label":"B","recommended":true}]}`), "questions[0]: at most one option may be recommended"},
 		{"no questions", `{}`, "questions must contain at least one question"},
 		{"second question invalid", `{"questions":[{"prompt":"First","mode":"single","options":[{"id":"a","label":"A"}]},{"prompt":" ","mode":"single","options":[{"id":"b","label":"B"}]}]}`, "questions[1]: prompt is required"},
 	}
@@ -136,5 +137,15 @@ func TestDecodeInputRejectsInvalidRequests(t *testing.T) {
 				t.Fatalf("error=%v want=%q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestDecodeInputKeepsHeaderAndRecommended(t *testing.T) {
+	got, err := decodeInput(json.RawMessage(wrapQuestions(`{"header":"  范围  ","prompt":"Pick","mode":"single","options":[{"id":"a","label":"A","recommended":true},{"id":"b","label":"B"}]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Header != "范围" || !got[0].Options[0].Recommended || got[0].Options[1].Recommended {
+		t.Fatalf("got %#v", got[0])
 	}
 }

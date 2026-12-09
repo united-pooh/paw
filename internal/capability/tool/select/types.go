@@ -11,9 +11,11 @@ type Option struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
+	Recommended bool   `json:"recommended,omitempty"`
 }
 
 type Question struct {
+	Header             string   `json:"header,omitempty"`
 	Prompt             string   `json:"prompt"`
 	Mode               Mode     `json:"mode"`
 	Options            []Option `json:"options"`
@@ -31,6 +33,7 @@ type Request struct {
 	// Questions is populated for a single question-tool invocation. The legacy
 	// fields remain for callers that construct a one-question request directly.
 	Questions          []Question `json:"questions,omitempty"`
+	Header             string     `json:"header,omitempty"`
 	Prompt             string     `json:"prompt,omitempty"`
 	Mode               Mode       `json:"mode,omitempty"`
 	Options            []Option   `json:"options,omitempty"`
@@ -46,7 +49,7 @@ func (r Request) questionList() []Question {
 	if len(r.Questions) != 0 {
 		return append([]Question(nil), r.Questions...)
 	}
-	return []Question{{Prompt: r.Prompt, Mode: r.Mode, Options: append([]Option(nil), r.Options...), InitialSelectedIDs: append([]string(nil), r.InitialSelectedIDs...), MinSelect: r.MinSelect, MaxSelect: r.MaxSelect}}
+	return []Question{{Header: r.Header, Prompt: r.Prompt, Mode: r.Mode, Options: append([]Option(nil), r.Options...), InitialSelectedIDs: append([]string(nil), r.InitialSelectedIDs...), MinSelect: r.MinSelect, MaxSelect: r.MaxSelect}}
 }
 
 func (r Request) Clone() Request {
