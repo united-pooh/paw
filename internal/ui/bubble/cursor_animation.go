@@ -62,7 +62,7 @@ func (m *appModel) scheduleClockTick() tea.Cmd {
 		return nil
 	}
 	m.clockTickScheduled = true
-	return clockTickCmd()
+	return tea.Batch(clockTickCmd(), m.scheduleMascotWake())
 }
 
 // Bubble Tea redraws. Cursor color itself is animated directly by anchoredOutput.
@@ -71,6 +71,9 @@ func (m appModel) needsUIAnimationFrames(now time.Time) bool {
 		return true
 	}
 	if m.tokenRippleActive(now) {
+		return true
+	}
+	if m.mascotAnimating(now) {
 		return true
 	}
 	if m.activity.visible {

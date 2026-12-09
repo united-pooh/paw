@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
+	"paw/internal/platform/settings"
 	"paw/internal/ui/theme"
 )
 
@@ -25,12 +26,21 @@ func assertTerminalPaletteOnly(t *testing.T, rendered string) {
 	}
 }
 
+// disableMascotForChromeTest 关掉团子：它是固定配色的像素画，不属于要求只用
+// 终端调色板的界面框架。
+func disableMascotForChromeTest(m *appModel) {
+	cfg := settings.DefaultConfig()
+	cfg.UI.MascotDisabled = true
+	m.settingsConfig = &fakeSettingsController{current: cfg}
+}
+
 func TestDefaultTerminalFrameAndSwitch(t *testing.T) {
 	previous := lipgloss.ColorProfile()
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 	for _, profile := range []termenv.Profile{termenv.TrueColor, termenv.ANSI, termenv.Ascii} {
 		lipgloss.SetColorProfile(profile)
 		m := newThemedTestModel(t, theme.Default)
+		disableMascotForChromeTest(&m)
 		m.ready, m.hasInteracted = true, true
 		m.width, m.height = 100, 32
 		m.transcript = []transcriptEntry{
@@ -167,6 +177,7 @@ func TestDefaultTerminalReadableChrome(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 	m := newThemedTestModel(t, theme.Default)
+	disableMascotForChromeTest(&m)
 	m.ready, m.hasInteracted = true, true
 	m.width, m.height = 100, 25
 	m.transcript = []transcriptEntry{

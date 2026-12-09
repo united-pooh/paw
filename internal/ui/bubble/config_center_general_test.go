@@ -51,12 +51,14 @@ func generalFieldIndex(t *testing.T, model appModel, key string) int {
 
 func TestConfigCenterGeneralFlatListShowsAllFields(t *testing.T) {
 	model, _, _ := openGeneralCenter(t)
+	model.height = 40
+	model.relayout()
 	rendered := ansi.Strip(model.renderConfigCenterBox())
 	for _, label := range []string{
 		"YOLO 模式", "推理开关", "推理强度",
 		"压缩模式", "保留最近对话轮数", "状态压缩触发比例",
 		"worker上下文模式", "worker运行模式", "worker等待超时",
-		"界面主题", "上下文 Token 上限", "上下文用量显示位置", "助手输出节奏", "双击翻译",
+		"界面主题", "上下文 Token 上限", "上下文用量显示位置", "助手输出节奏", "双击翻译", "吉祥物",
 		"温和压缩触发比例", "工具结果裁剪比例", "常规压缩触发比例", "强制压缩触发比例",
 		"压缩目标比例", "尾部保留 Token", "工具结果最小保留字节", "保留错误信息",
 		"保留用户标记内容", "启用压缩归档",
@@ -505,5 +507,21 @@ func TestConfigCenterEditRendersCursorAtCorrectCell(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(masked), "••••") {
 		t.Fatalf("masked credential missing bullets: %q", ansi.Strip(masked))
+	}
+}
+
+func TestConfigCenterGeneralMascotToggle(t *testing.T) {
+	model, settingsController, _ := openGeneralCenter(t)
+	field := *lookupConfigGeneralField("ui.mascot")
+	if got := configGeneralDisplayValue(field.key, model.configGeneralRawValue(field, model.currentSettings())); got != "开启" {
+		t.Fatalf("default mascot display = %q, want 开启", got)
+	}
+	if configGeneralLabel("ui.mascot") != "吉祥物" {
+		t.Fatalf("label = %q", configGeneralLabel("ui.mascot"))
+	}
+	model.configCenter.selected = generalFieldIndex(t, model, "ui.mascot")
+	model = press(model, tea.KeyMsg{Type: tea.KeyEnter})
+	if len(settingsController.saved) != 1 || !settingsController.saved[0].UI.MascotDisabled {
+		t.Fatalf("saved settings = %#v", settingsController.saved)
 	}
 }

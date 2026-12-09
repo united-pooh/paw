@@ -461,8 +461,19 @@ func cutStyledCellsExact(line string, left, right int) string {
 	if right <= left {
 		return ""
 	}
+	return parseStyledCellLine(line).cutExact(left, right)
+}
+
+// cutExact is cutStyledCellsExact on an already parsed line, so callers that
+// cut several intervals from one row parse it only once.
+func (parsed styledCellLine) cutExact(left, right int) string {
+	if left < 0 {
+		left = 0
+	}
+	if right <= left {
+		return ""
+	}
 	targetWidth := right - left
-	parsed := parseStyledCellLine(line)
 	lineWidth := parsed.width
 	if left >= lineWidth {
 		return strings.Repeat(" ", targetWidth)

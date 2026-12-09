@@ -83,6 +83,7 @@ type UIConfig struct {
 	ContextMeterLocation   MeterLocation        `json:"context_meter_location"`
 	TranslateOnDoubleClick bool                 `json:"translate_on_double_click"`
 	TranscriptOutputMode   TranscriptOutputMode `json:"transcript_output_mode"`
+	MascotDisabled         bool                 `json:"mascot_disabled"` // 零值表示显示运行时吉祥物
 }
 
 type Controller struct {

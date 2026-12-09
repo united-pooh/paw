@@ -686,6 +686,14 @@ type appModel struct {
 	// pendingConfigChange holds a config change that would swap the active
 	// model mid-turn; it is applied once foreground work is idle.
 	pendingConfigChange *pendingConfigChange
+
+	// mascotOutcome/mascotOutcomeAt 记录本轮结束时团子要播放的完成或出错姿势。
+	mascotOutcome   mascotPose
+	mascotOutcomeAt time.Time
+	// mascotAction/mascotActionAt 是正在播放的一次性动作（空闲小动作或点击反应）。
+	mascotAction        mascotAction
+	mascotActionAt      time.Time
+	mascotWakeScheduled bool
 }
 
 type activityLayoutMode uint8

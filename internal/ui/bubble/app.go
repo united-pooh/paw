@@ -276,6 +276,8 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if frameCmd != nil {
 			return m, frameCmd
 		}
+	case mascotWakeMsg:
+		return m.handleMascotWake(time.Time(msg))
 	case clockTickMsg:
 		m.clockTickScheduled = false
 		now := time.Time(msg)
@@ -454,6 +456,7 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		wasWorking := m.isAgentWorking()
 		hadModelOutput := m.turnHasModelOutput
 		expectedCancel := m.modelCancelRequested && errors.Is(msg.err, context.Canceled)
+		m.recordMascotOutcome(msg.err, expectedCancel, time.Now())
 		if expectedCancel && hadModelOutput {
 			if !m.transcriptRefreshDeferred {
 				m.transcriptRefreshDeferred = true
@@ -964,11 +967,19 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if next, handled, cmd := m.handleNewMessageNoticeMouse(msg); handled {
 			return next, cmd
 		}
+		// 点到团子只触发它的反应，不拦截事件：拖选、点开工具行照常进行。
+		var mascotCmd tea.Cmd
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && m.mascotHitAt(msg.X, msg.Y, m.animationNow()) {
+			mascotCmd = m.startMascotAction(randomMascotAction(mascotClickActions), time.Now())
+		}
 		if next, handled, cmd := m.handleTranscriptMouse(msg); handled {
 			next.syncNewMessageNoticeAfterScroll()
 			// 单击/拖选是选择与打开意图，不进入键盘滚动焦点；只有滚轮滚动
 			// 才把 ↑/↓ 交给 transcript（见下方 isMouseWheel 分支）。
-			return next, cmd
+			return next, tea.Batch(cmd, mascotCmd)
+		}
+		if mascotCmd != nil {
+			return m, mascotCmd
 		}
 		if isMouseWheel(msg) {
 			if m.isTranscriptViewportMouse(msg) {

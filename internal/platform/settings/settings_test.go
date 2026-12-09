@@ -430,3 +430,33 @@ func TestCompressionNormalizeAndValidate(t *testing.T) {
 		t.Fatal("ratio >= 1 must be rejected")
 	}
 }
+
+func TestMascotEnabledByDefaultAndRoundTrips(t *testing.T) {
+	if DefaultConfig().UI.MascotDisabled {
+		t.Fatal("mascot must be shown by default")
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	want := DefaultConfig()
+	want.UI.MascotDisabled = true
+	if err := Save(path, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.UI.MascotDisabled {
+		t.Fatal("MascotDisabled did not survive round trip")
+	}
+	legacyPath := filepath.Join(t.TempDir(), "legacy.json")
+	if err := os.WriteFile(legacyPath, []byte(`{"ui":{"theme":"default"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := Load(legacyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.UI.MascotDisabled {
+		t.Fatal("legacy settings without the field must keep the mascot on")
+	}
+}

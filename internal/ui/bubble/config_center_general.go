@@ -337,6 +337,13 @@ func configGeneralFields() []configGeneralField {
 			set:     func(cfg *settings.Config, value string) { cfg.UI.TranslateOnDoubleClick = value == "true" },
 		},
 		{
+			key:     "ui.mascot",
+			kind:    configGeneralEnum,
+			options: []string{"true", "false"},
+			get:     func(cfg settings.Config) string { return boolGeneralLabel(!cfg.UI.MascotDisabled) },
+			set:     func(cfg *settings.Config, value string) { cfg.UI.MascotDisabled = value != "true" },
+		},
+		{
 			key:  "context_maintenance.soft_compact_ratio",
 			kind: configGeneralFloat,
 			get:  func(cfg settings.Config) string { return formatGeneralFloat(cfg.ContextMaintenance.SoftCompactRatio) },
@@ -495,6 +502,10 @@ var configGeneralPresentations = map[string]configGeneralPresentation{
 	"ui.translate_on_double_click": {
 		label:       "双击翻译",
 		description: "双击单词时是否调用翻译功能",
+	},
+	"ui.mascot": {
+		label:       "吉祥物",
+		description: "运行时在对话区右上角显示像素小熊猫团子",
 	},
 	"context_maintenance.soft_compact_ratio": {
 		label:       "温和压缩触发比例",
