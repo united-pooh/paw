@@ -955,7 +955,7 @@ func TestSelectionDockMultilinePromptKeepsAnswersAndActionsVisible(t *testing.T)
 	}
 }
 
-func TestSelectionDockHidesBottomContextBar(t *testing.T) {
+func TestSelectionDockDropsSeparatorRules(t *testing.T) {
 	m := newModel(context.Background(), &fakeRunner{}, "", nil, nil, nil, nil, nil)
 	m.ready = true
 	m.width, m.height = 100, 30
@@ -967,7 +967,10 @@ func TestSelectionDockHidesBottomContextBar(t *testing.T) {
 	m.relayout()
 	lines := strings.Split(ansi.Strip(m.View()), "\n")
 	bottom := lines[len(lines)-1]
-	if strings.Contains(bottom, copyContextLabel) || strings.Trim(bottom, "─ ") != "" {
-		t.Fatalf("question dock kept bottom status: %q", bottom)
+	if !strings.Contains(bottom, "回车 选择") {
+		t.Fatalf("question dock is not flush with the bottom edge: %q", bottom)
+	}
+	if l := m.currentLayout(); l.statusHeight != 0 {
+		t.Fatalf("question dock kept the rule above it: statusHeight=%d", l.statusHeight)
 	}
 }

@@ -89,6 +89,14 @@ func (m appModel) currentLayout() tuiLayout {
 		selectionWidth := base.workspaceWidth
 		inputHeight := m.selectionDock.preferredHeight(inputDockContentWidth(selectionWidth))
 		layout := computeTUILayoutWithInputLimit(m.width, m.height, inputHeight, selectionDockMaxVisibleLines)
+		// While a question is open the dock sits flush with the bottom edge: the
+		// bottom frame row and the rule above the dock go to the transcript.
+		if m.height > mainFrameVerticalFrame {
+			layout.contentHeight++
+			layout.transcriptHeight++
+		}
+		layout.transcriptHeight += layout.statusHeight
+		layout.statusHeight = 0
 		return m.withTodoDock(m.withWorkStatusLine(applyActivityGeometry(layout, m.activity.visible, m.activity.widthColumns)))
 	}
 	queueHeight := m.queuePanelHeight()
@@ -179,6 +187,10 @@ func (m appModel) View() string {
 			separatorStyle.Render("│"),
 		)
 		top := m.renderTopLine(layout)
+		if m.selectionDock != nil {
+			view = top + "\n" + inner
+			break
+		}
 		bottom := renderSplitHairline(
 			m.renderBottomWorkspaceLine(layout.workspaceWidth),
 			m.renderActivityBottomLine(layout.activityWidth),
@@ -191,10 +203,12 @@ func (m appModel) View() string {
 	default:
 		inner := m.renderWorkspaceBody(layout)
 		top := m.renderTopLine(layout)
-		bottom := m.renderBottomDockLine(layout.contentWidth)
-		view = top + "\n" + inner + "\n" + bottom
+		view = top + "\n" + inner
+		if m.selectionDock == nil {
+			view += "\n" + m.renderBottomDockLine(layout.contentWidth)
+		}
 	}
-	if layout.queueInlineHeight > 0 {
+	if layout.queueInlineHeight > 0 && m.selectionDock == nil {
 		rightInset := terminalCellWidth(m.renderBottomDockWorktree(layout.frameWidth)) + 2
 		if summary := m.bottomDockSubagentRight(layout.frameWidth); summary != "" {
 			rightInset = terminalCellWidth(summary) + 2

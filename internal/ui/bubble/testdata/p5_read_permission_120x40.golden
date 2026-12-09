@@ -29,7 +29,8 @@
                                                                             │
                                                                             │
                                                                             │───────────────────────────────────────────
-────────────────────────────────────────────────────────────────────────────│
+                                                                            │
+                                                                            │
  Read requests access outside the workspace:                                │
  /Users/example/shared/architecture.md                                      │
                                                                             │
@@ -37,4 +38,3 @@
       Allow only this exact Read path for this tool call.                   │
    2. Deny                                                                  │
  回车 选择  ↑↓ 移动  esc 取消                                               │
-────────────────────────────────────────────────────────────────────────────┴─────────────  go-code  dev  ──────────────
