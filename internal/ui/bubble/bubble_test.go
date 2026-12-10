@@ -3033,7 +3033,7 @@ func TestViewAnchorsTerminalCursorOnInputCell(t *testing.T) {
 	if position.upFromBottom != wantUpFromBottom {
 		t.Fatalf("upFromBottom = %d, want input content row %d", position.upFromBottom, wantUpFromBottom)
 	}
-	wantColumn := inputDockStyle.GetPaddingLeft() + terminalCellWidth("hello")
+	wantColumn := inputDockStyle.GetPaddingLeft() + inputPromptGutterWidth + terminalCellWidth("hello")
 	if position.column != wantColumn {
 		t.Fatalf("column = %d, want input cell position %d", position.column, wantColumn)
 	}
@@ -3054,7 +3054,7 @@ func TestViewAnchorsTerminalCursorWithEmptyPlaceholder(t *testing.T) {
 	if !ok || !position.active {
 		t.Fatalf("anchor = %#v/%v, want active", position, ok)
 	}
-	wantColumn := inputDockStyle.GetPaddingLeft()
+	wantColumn := inputDockStyle.GetPaddingLeft() + inputPromptGutterWidth
 	if position.column != wantColumn {
 		t.Fatalf("column = %d, want input cell start %d", position.column, wantColumn)
 	}

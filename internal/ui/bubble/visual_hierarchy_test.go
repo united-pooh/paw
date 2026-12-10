@@ -132,3 +132,36 @@ func TestProseReadingWidthPreservesTextAndWideCode(t *testing.T) {
 		t.Fatal("reading width restricted code")
 	}
 }
+
+func TestInputPromptStaysWhileTypingAndIndentsWrappedLines(t *testing.T) {
+	m := newTestModel(&fakeRunner{})
+	m.ready = true
+	m.width = 40
+	m.height = 20
+	m.input.SetValue("first line\nsecond " + strings.Repeat("x", 60))
+	m.relayout()
+	width := inputDockContentWidth(m.currentLayout().contentWidth)
+	lines := strings.Split(ansi.Strip(m.renderInputContentWithHints(width, m.input.Height())), "\n")
+	if len(lines) < 3 {
+		t.Fatalf("want wrapped multi-line input, got %q", lines)
+	}
+	if !strings.HasPrefix(lines[0], glyphPrompt+" first line") {
+		t.Fatalf("first row lost the prompt while typing: %q", lines[0])
+	}
+	for _, line := range lines[1:] {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ") || strings.Contains(line, glyphPrompt) {
+			t.Fatalf("continuation row must keep the prompt indent: %q", line)
+		}
+		if terminalCellWidth(line) > width {
+			t.Fatalf("row overflows input width %d: %q", width, line)
+		}
+	}
+	m.input.SetValue("ab")
+	m.relayout()
+	if got := m.visibleInputCursorColumn(); got != terminalCellWidth(glyphPrompt+" ")+2 {
+		t.Fatalf("cursor column = %d, want shifted past prompt", got)
+	}
+}

@@ -799,8 +799,8 @@ func (m appModel) renderTokenInputContent() string {
 			placeholderText = ""
 			placeholderStyle = bodyStyle
 		} else if m.isTerminalInputActive() || m.runningTerminal {
-			placeholderText = "$"
-			placeholderStyle = terminalInputLabelStyle
+			// 终端模式的 "$" 已由常驻提示符槽位绘制。
+			placeholderText = ""
 		}
 		if placeholderText != "" {
 			line := fitStyledCellLine(placeholderStyle.Render(placeholderText), rowWidth)
@@ -813,11 +813,7 @@ func (m appModel) renderTokenInputContent() string {
 		}
 	}
 
-	start := 0
-	if len(projection.lines) > height && projection.cursorRow >= height {
-		start = projection.cursorRow - height + 1
-	}
-	start = clampInt(start, 0, maxInt(0, len(projection.lines)-height))
+	start := inputProjectionScrollStart(projection, height)
 	end := minInt(len(projection.lines), start+height)
 	rendered := make([]string, 0, height)
 	for row, line := range projection.lines[start:end] {

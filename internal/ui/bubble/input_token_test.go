@@ -518,8 +518,8 @@ func TestTokenProjectionDrivesInputHeightFoldAndCursorAnchor(t *testing.T) {
 	if got := model.input.Height(); got != 1 {
 		t.Fatalf("input height = %d, want projected one-line label", got)
 	}
-	if got := model.visibleInputCursorColumn(); got != len("design ")+0 {
-		t.Fatalf("visible cursor column = %d, want %d", got, len("design "))
+	if got := model.visibleInputCursorColumn(); got != inputPromptGutterWidth+len("design ") {
+		t.Fatalf("visible cursor column = %d, want %d", got, inputPromptGutterWidth+len("design "))
 	}
 
 	lines := []string{rawToken + " ", "one", "two", "three", "four", "five", "six", "seven", "eight"}

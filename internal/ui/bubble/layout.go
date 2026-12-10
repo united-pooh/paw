@@ -787,16 +787,44 @@ func (m appModel) inputEmbeddedTitleHeight() int {
 func (m appModel) visibleInputCursorRow() int {
 	projection := m.inputTokenProjection()
 	height := maxInt(1, m.input.Height())
-	start := 0
-	if len(projection.lines) > height && projection.cursorRow >= height {
-		start = projection.cursorRow - height + 1
-	}
-	start = clampInt(start, 0, maxInt(0, len(projection.lines)-height))
+	start := inputProjectionScrollStart(projection, height)
 	return clampInt(projection.cursorRow-start, 0, height-1)
 }
 
 func (m appModel) visibleInputCursorColumn() int {
-	return maxInt(0, m.inputTokenProjection().cursorColumn)
+	return inputPromptGutterWidth + maxInt(0, m.inputTokenProjection().cursorColumn)
+}
+
+// inputProjectionScrollStart 返回输入投影在可见高度内的首行，保证光标行可见。
+func inputProjectionScrollStart(projection inputProjection, height int) int {
+	start := 0
+	if len(projection.lines) > height && projection.cursorRow >= height {
+		start = projection.cursorRow - height + 1
+	}
+	return clampInt(start, 0, maxInt(0, len(projection.lines)-height))
+}
+
+// inputPromptGutterWidth 是输入区左侧常驻提示符占用的列宽：首行画提示符，
+// 换行与续行留同宽空白，让正文始终对齐在提示符之后。
+var inputPromptGutterWidth = terminalCellWidth(glyphPrompt + " ")
+
+// renderInputPromptGutter 为输入正文的每个可见行加上提示符槽位。
+func (m appModel) renderInputPromptGutter(body string) string {
+	prompt := inputPromptStyle.Render(glyphPrompt) + " "
+	if m.isTerminalInputActive() || m.runningTerminal {
+		prompt = terminalInputLabelStyle.Render("$") + " "
+	}
+	start := inputProjectionScrollStart(m.inputTokenProjection(), maxInt(1, m.input.Height()))
+	blank := strings.Repeat(" ", inputPromptGutterWidth)
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		if start+i == 0 {
+			lines[i] = prompt + line
+		} else {
+			lines[i] = blank + line
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func visibleTextareaCursorRow(input textareax.Model) int {
@@ -858,7 +886,7 @@ func (m appModel) renderInputContentWithHints(width, height int) string {
 		}
 		return fitStyledRect(line, width, height)
 	}
-	return fitStyledRect(m.renderInputContent(), width, height)
+	return fitStyledRect(m.renderInputPromptGutter(m.renderInputContent()), width, height)
 }
 
 // renderInputContent 渲染输入框内容。渲染、高度和光标位置统一走字符级投影
@@ -911,7 +939,7 @@ func (m *appModel) relayout() {
 	workspaceModelWidth := base.workspaceWidth
 	inputWidth := inputDockContentWidth(workspaceModelWidth)
 	transcriptWidth := maxInt(1, workspaceModelWidth-transcriptContentStyle.GetHorizontalPadding())
-	m.input.SetWidth(inputWidth)
+	m.input.SetWidth(maxInt(1, inputWidth-inputPromptGutterWidth))
 
 	requestedInputHeight := m.tokenAwareInputVisibleLineCount()
 	if m.selectionDock != nil {
