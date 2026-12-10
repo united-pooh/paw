@@ -188,7 +188,7 @@ func (m appModel) handleTodoTreeMouse(msg tea.MouseMsg) (appModel, bool) {
 		return m, false
 	}
 	layout := m.currentLayout()
-	top, left, width, height := 1+layout.headerHeight+layout.transcriptHeight+layout.workStatusHeight, 0, layout.workspaceWidth, layout.todoHeight
+	top, left, width, height := 1+layout.headerHeight+layout.transcriptHeight, 0, layout.workspaceWidth, layout.todoHeight
 	if layout.activityMode == activityLayoutDocked {
 		top, left, width = 1, layout.workspaceWidth+layout.activitySeparatorWidth, layout.activityWidth
 		height, _ = m.activitySectionHeights(layout.contentHeight)

@@ -132,11 +132,11 @@ func (m appModel) renderWorkspaceBody(layout tuiLayout) string {
 	if workspaceLayout.transcriptHeight > 0 {
 		parts = append(parts, m.renderTranscriptRegion(workspaceLayout))
 	}
-	if workspaceLayout.workStatusHeight > 0 {
-		parts = append(parts, m.renderWorkStatusRegion(workspaceLayout.contentWidth))
-	}
 	if workspaceLayout.todoHeight > 0 {
 		parts = append(parts, m.renderActivityTodo(workspaceLayout.contentWidth, workspaceLayout.todoHeight))
+	}
+	if workspaceLayout.workStatusHeight > 0 {
+		parts = append(parts, m.renderWorkStatusRegion(workspaceLayout.contentWidth))
 	}
 	if workspaceLayout.statusHeight > 0 {
 		parts = append(parts, m.renderDockStatusLine(workspaceLayout.contentWidth))

@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"paw/internal/runtime/task"
 	"paw/internal/todo"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func dependencyTodo(t *testing.T, dependencies string) todo.Snapshot {
@@ -148,5 +150,55 @@ func TestTodoCompletedMarkIsCheckedBoxWithoutReverseVideo(t *testing.T) {
 	}
 	if strings.Contains(rows[0].text, "\x1b[7m") || strings.Contains(rows[0].text, ";7m") || strings.Contains(rows[0].text, ";7;") {
 		t.Fatalf("completed marker still uses reverse video: %q", rows[0].text)
+	}
+}
+
+func TestWorkStatusLineSitsBelowTodoDock(t *testing.T) {
+	m := newTestModel(&fakeRunner{})
+	m.ready, m.width, m.height = true, 80, 30
+	m.isGenerating = true
+	m.hasCurrentTodo = true
+	m.currentTodo = todo.Snapshot{Items: []todo.Item{
+		{Content: "first task", Status: todo.StatusCompleted},
+		{Content: "last task", Status: todo.StatusPending},
+	}}
+	m.relayout()
+	layout := m.currentLayout()
+	if layout.todoHeight == 0 || layout.workStatusHeight == 0 {
+		t.Fatalf("want todo dock and status line, got todo=%d status=%d", layout.todoHeight, layout.workStatusHeight)
+	}
+	lines := strings.Split(ansi.Strip(m.renderWorkspaceBody(layout)), "\n")
+	todoRow, statusRow := -1, -1
+	for i, line := range lines {
+		if strings.Contains(line, "last task") {
+			todoRow = i
+		}
+		if strings.Contains(line, copyStatusInterrupt) {
+			statusRow = i
+		}
+	}
+	if todoRow < 0 || statusRow != todoRow+1 {
+		t.Fatalf("status line row=%d, want directly below last todo row %d:\n%s", statusRow, todoRow, strings.Join(lines, "\n"))
+	}
+}
+
+func TestTodoDockMouseHitIgnoresStatusLineBelow(t *testing.T) {
+	m := newTestModel(&fakeRunner{})
+	m.ready, m.width, m.height = true, 80, 30
+	m.isGenerating = true
+	m.hasCurrentTodo = true
+	m.currentTodo = todo.Snapshot{Items: []todo.Item{{Content: "only task", Status: todo.StatusPending}}}
+	m.relayout()
+	layout := m.currentLayout()
+	todoTop := 1 + layout.headerHeight + layout.transcriptHeight
+	wheel := func(y int) bool {
+		_, handled := m.handleTodoTreeMouse(tea.MouseMsg{X: 2, Y: y, Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
+		return handled
+	}
+	if !wheel(todoTop) {
+		t.Fatalf("wheel on todo header row %d not handled", todoTop)
+	}
+	if wheel(todoTop + layout.todoHeight) {
+		t.Fatalf("wheel on status line row %d hit the todo dock", todoTop+layout.todoHeight)
 	}
 }
