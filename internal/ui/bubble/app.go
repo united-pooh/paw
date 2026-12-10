@@ -666,8 +666,12 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		beforeValue := m.input.Value()
-		if msg.image != nil {
-			m.insertClipboardImage(msg.cursor, *msg.image)
+		if len(msg.images) > 0 {
+			cursor := msg.cursor
+			for _, image := range msg.images {
+				m.insertClipboardImage(cursor, image)
+				cursor = textareaAbsoluteCursor(m.input)
+			}
 		} else {
 			m.insertClipboardText(msg.text)
 		}
@@ -798,6 +802,12 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if msg.String() == "ctrl+v" && !m.isTerminalWorkRunning() {
 			return m, clipboardPasteCmd(m.ctx, textareaAbsoluteCursor(m.input))
+		}
+		if msg.Paste && !m.isTerminalWorkRunning() {
+			if paths := pastedImagePaths(string(msg.Runes), terminalPasteBackslashEscapes); len(paths) > 0 {
+				m.transcriptKeyScrollActive = false
+				return m, pastedImageFilesCmd(textareaAbsoluteCursor(m.input), string(msg.Runes), paths)
+			}
 		}
 		// 补全激活时：只拦截导航键和确认键，其余按键正常透传给输入框
 		if m.completion != nil {

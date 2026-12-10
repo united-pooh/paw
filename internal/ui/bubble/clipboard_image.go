@@ -5,10 +5,14 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"paw/internal/message"
 	"runtime"
 	"strings"
+	"unicode"
 
 	textclipboard "github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,7 +27,7 @@ var readClipboardTextFn = textclipboard.ReadAll
 
 type clipboardPasteMsg struct {
 	cursor int
-	image  *message.ImagePart
+	images []message.ImagePart
 	text   string
 	err    error
 }
@@ -35,7 +39,7 @@ func clipboardPasteCmd(ctx context.Context, cursor int) tea.Cmd {
 		}
 		image, imageErr := readClipboardImageFn(ctx)
 		if imageErr == nil {
-			return clipboardPasteMsg{cursor: cursor, image: &image}
+			return clipboardPasteMsg{cursor: cursor, images: []message.ImagePart{image}}
 		}
 		text, textErr := readClipboardTextFn()
 		if textErr == nil {
@@ -46,6 +50,122 @@ func clipboardPasteCmd(ctx context.Context, cursor int) tea.Cmd {
 		}
 		return clipboardPasteMsg{cursor: cursor, err: textErr}
 	}
+}
+
+// A copied file (Finder, QQ, WeChat...) reaches us through the terminal's own
+// paste as its path: Ghostty and iTerm2 backslash-escape it, others quote it
+// or send a file:// URL. Windows paths use backslashes as separators.
+var terminalPasteBackslashEscapes = runtime.GOOS != "windows"
+
+var pastedImageExtensions = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true,
+}
+
+// pastedImagePaths returns the image files named by a terminal paste, or nil
+// unless every pasted field is an absolute path (or file:// URL) to an image.
+func pastedImagePaths(text string, backslashEscapes bool) []string {
+	if len(text) > 32<<10 {
+		return nil
+	}
+	fields, ok := splitPastedFields(strings.TrimSpace(text), backslashEscapes)
+	if !ok || len(fields) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(fields))
+	for _, field := range fields {
+		path := field
+		if strings.HasPrefix(field, "file://") {
+			parsed, err := url.Parse(field)
+			if err != nil || (parsed.Host != "" && parsed.Host != "localhost") {
+				return nil
+			}
+			path = filepath.FromSlash(parsed.Path)
+		}
+		if !filepath.IsAbs(path) || !pastedImageExtensions[strings.ToLower(filepath.Ext(path))] {
+			return nil
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+// splitPastedFields splits on unquoted whitespace with shell-style quoting.
+func splitPastedFields(text string, backslashEscapes bool) ([]string, bool) {
+	var fields []string
+	var current strings.Builder
+	inField, escaped := false, false
+	var quote rune
+	for _, r := range text {
+		switch {
+		case escaped:
+			current.WriteRune(r)
+			escaped = false
+		case quote != 0:
+			switch {
+			case r == quote:
+				quote = 0
+			case r == '\\' && quote == '"' && backslashEscapes:
+				escaped = true
+			default:
+				current.WriteRune(r)
+			}
+		case r == '\\' && backslashEscapes:
+			escaped, inField = true, true
+		case r == '\'' || r == '"':
+			quote, inField = r, true
+		case unicode.IsSpace(r):
+			if inField {
+				fields = append(fields, current.String())
+				current.Reset()
+				inField = false
+			}
+		default:
+			current.WriteRune(r)
+			inField = true
+		}
+	}
+	if quote != 0 || escaped {
+		return nil, false
+	}
+	if inField {
+		fields = append(fields, current.String())
+	}
+	return fields, true
+}
+
+// pastedImageFilesCmd reads the pasted image files; if any cannot be used as
+// an image, the paste is inserted as the original text instead.
+func pastedImageFilesCmd(cursor int, text string, paths []string) tea.Cmd {
+	return func() tea.Msg {
+		images := make([]message.ImagePart, 0, len(paths))
+		for _, path := range paths {
+			image, err := readImageFile(path)
+			if err != nil {
+				return clipboardPasteMsg{cursor: cursor, text: text}
+			}
+			images = append(images, image)
+		}
+		return clipboardPasteMsg{cursor: cursor, images: images}
+	}
+}
+
+func readImageFile(path string) (message.ImagePart, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return message.ImagePart{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return message.ImagePart{}, fmt.Errorf("%s 不是普通文件", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return message.ImagePart{}, err
+	}
+	mimeType := imageMIMEType(data)
+	if mimeType == "" {
+		return message.ImagePart{}, fmt.Errorf("%s 不是支持的图片格式", path)
+	}
+	return message.ImagePart{MIMEType: mimeType, Data: data}, nil
 }
 
 func readSystemClipboardImage(ctx context.Context) (message.ImagePart, error) {
