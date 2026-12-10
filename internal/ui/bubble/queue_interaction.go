@@ -155,6 +155,7 @@ func (m appModel) cancelQueueEdit() (tea.Model, tea.Cmd) {
 	}
 	m.input.SetValue("")
 	m.clearInputTokens()
+	m.resetInputUndo()
 	m.queueMode = queueModeInactive
 	m.clearQueueEditState()
 	m.resetHistoryNavigation()
@@ -176,6 +177,7 @@ func (m appModel) saveQueueEdit() (tea.Model, tea.Cmd) {
 	}
 	m.input.SetValue("")
 	m.clearInputTokens()
+	m.resetInputUndo()
 	m.queueMode = queueModeInactive
 	m.clearQueueEditState()
 	m.resetHistoryNavigation()
@@ -192,6 +194,10 @@ func (m appModel) handleQueueEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		model, cmd := m.saveQueueEdit()
 		return model, cmd
+	case "ctrl+z":
+		return m.undoInput()
+	case "ctrl+y":
+		return m.redoInput()
 	}
 	model, cmd := m.updateInputWithKey(msg)
 	return model, cmd

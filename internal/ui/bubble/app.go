@@ -148,6 +148,21 @@ func (m appModel) Init() tea.Cmd {
 
 // Update 是 Bubble Tea 的核心状态机，负责把输入事件、模型事件和工具事件规约为新状态。
 func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if !tracksInputUndo(msg) {
+		return m.update(msg)
+	}
+	before := m.inputUndoSnapshot()
+	epoch := m.inputUndo.epoch
+	next, cmd := m.update(msg)
+	model, ok := next.(appModel)
+	if !ok || model.inputUndo.epoch != epoch {
+		return next, cmd
+	}
+	model.recordInputUndo(before, msg)
+	return model, cmd
+}
+
+func (m appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	m.syncTokenMonitorSession()
 	m.applyPendingConfigChangeWhenIdle()
@@ -802,6 +817,14 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if msg.String() == "ctrl+v" && !m.isTerminalWorkRunning() {
 			return m, clipboardPasteCmd(m.ctx, textareaAbsoluteCursor(m.input))
+		}
+		if !m.isTerminalWorkRunning() {
+			switch msg.String() {
+			case "ctrl+z":
+				return m.undoInput()
+			case "ctrl+y":
+				return m.redoInput()
+			}
 		}
 		if msg.Paste && !m.isTerminalWorkRunning() {
 			if paths := pastedImagePaths(string(msg.Runes), terminalPasteBackslashEscapes); len(paths) > 0 {

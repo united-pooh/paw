@@ -594,6 +594,7 @@ type appModel struct {
 	historyDraft               inputDraft
 	historyDownLock            bool
 	inputPasteFoldActive       bool
+	inputUndo                  inputUndoHistory
 	transcript                 []transcriptEntry
 	// viewEntries 是 transcript 的视图投影（工作段折叠后的渲染序列），由
 	// recomputeViewEntries 在渲染前重建；渲染管线（render cache/spans/交互

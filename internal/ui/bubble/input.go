@@ -144,6 +144,7 @@ func (m appModel) consumeSubmittedInput() (appModel, string, bool) {
 	m.hasInteracted = true
 	m.input.Reset()
 	m.inputTokens = nil
+	m.resetInputUndo()
 	m.inputPasteFoldActive = false
 	m.resetHistoryNavigation()
 	m.syncInputMode()

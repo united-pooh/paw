@@ -101,6 +101,7 @@ func (m *appModel) setInputDraft(draft inputDraft) {
 	m.input.CursorEnd()
 	m.inputTokens = cloneInputTokens(draft.Tokens)
 	m.submittedDraft = inputDraft{}
+	m.resetInputUndo()
 }
 
 func (m *appModel) clearInputTokens() {
