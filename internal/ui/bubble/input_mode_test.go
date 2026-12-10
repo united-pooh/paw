@@ -22,6 +22,7 @@ type modeTestPlanController struct {
 	started string
 	stopped bool
 	resumes int
+	pauses  int
 }
 
 func (c *modeTestPlanController) Start(requirement string) (string, error) {
@@ -32,7 +33,7 @@ func (c *modeTestPlanController) Status() string        { return "status" }
 func (c *modeTestPlanController) List() string          { return "list" }
 func (c *modeTestPlanController) Show(id string) string { return "show " + id }
 func (c *modeTestPlanController) Resume() error         { c.resumes++; return nil }
-func (c *modeTestPlanController) Pause() error          { return nil }
+func (c *modeTestPlanController) Pause() error          { c.pauses++; return nil }
 func (c *modeTestPlanController) Cancel() error         { c.stopped = true; return nil }
 
 func TestCycleInputModeChatGoalPlan(t *testing.T) {
@@ -264,5 +265,51 @@ func TestBusyChatSubmitKeepsViewportOffset(t *testing.T) {
 	}
 	if updated.viewport.YOffset != before {
 		t.Fatalf("rejected submit moved viewport: yoffset %d -> %d", before, updated.viewport.YOffset)
+	}
+}
+
+func TestCtrlCPausesRunningPlanAndCancelsTurn(t *testing.T) {
+	controller := &modeTestPlanController{}
+	runner := &ctrlCRunner{}
+	model := newTestModel(runner)
+	model.planController = controller
+	model.planWorking, model.planMode = true, true
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	model = next.(appModel)
+
+	if controller.pauses != 1 {
+		t.Fatalf("plan pauses = %d, want 1: Ctrl+C must stop the plan runtime, not just the engine turn", controller.pauses)
+	}
+	if runner.cancelTurnCalls != 1 {
+		t.Fatalf("cancel turn calls = %d, want 1", runner.cancelTurnCalls)
+	}
+	if !model.planMode {
+		t.Fatal("Ctrl+C should keep plan mode so the paused plan can be resumed")
+	}
+}
+
+func TestCtrlCStopsPlanToolFirstThenPausesPlan(t *testing.T) {
+	controller := &modeTestPlanController{}
+	runner := &ctrlCRunner{activeTool: true}
+	model := newTestModel(runner)
+	model.planController = controller
+	model.planWorking, model.planMode = true, true
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	model = next.(appModel)
+	if runner.cancelToolCalls != 1 || controller.pauses != 0 {
+		t.Fatalf("first press: tool cancels=%d pauses=%d, want 1/0", runner.cancelToolCalls, controller.pauses)
+	}
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	model = next.(appModel)
+	if controller.pauses != 1 || runner.cancelTurnCalls != 1 {
+		t.Fatalf("second press: pauses=%d cancel turn=%d, want 1/1", controller.pauses, runner.cancelTurnCalls)
+	}
+
+	next, _ = model.Update(planStoppedMsg{reason: "paused"})
+	model = next.(appModel)
+	if model.toolCancelRequested {
+		t.Fatal("tool cancel stage must re-arm after the plan stops")
 	}
 }

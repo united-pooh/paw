@@ -609,17 +609,10 @@ func (m *appModel) handlePlanCommand(invocation string) tea.Cmd {
 		*m = next
 		return cmd
 	case "stop":
-		controller, ok := m.planController.(interface{ Pause() error })
-		if !ok {
-			m.addEntry(transcriptEntry{kind: entryError, title: "plan", body: "plan pause is unavailable"})
-			return nil
-		}
-		if err := controller.Pause(); err != nil {
-			m.addEntry(transcriptEntry{kind: entryError, title: "plan", body: err.Error()})
+		if !m.requestPlanPause() {
 			return nil
 		}
 		if m.planWorking {
-			m.addEntry(transcriptEntry{kind: entrySystem, title: "plan", body: "正在暂停计划，等待当前执行退出。"})
 			return nil
 		}
 		m.tokenMonitor.live.endTurn(time.Now())
@@ -647,6 +640,24 @@ func (m *appModel) handlePlanCommand(invocation string) tea.Cmd {
 		m.addEntry(transcriptEntry{kind: entryError, title: "plan", body: "usage: /plan new <requirement>|status|list|show <id>|resume|execute|stop|cancel"})
 	}
 	return nil
+}
+
+// requestPlanPause asks the plan runtime to pause; while it is still working
+// the UI waits for planStoppedMsg instead of releasing its state here.
+func (m *appModel) requestPlanPause() bool {
+	controller, ok := m.planController.(interface{ Pause() error })
+	if !ok {
+		m.addEntry(transcriptEntry{kind: entryError, title: "plan", body: "plan pause is unavailable"})
+		return false
+	}
+	if err := controller.Pause(); err != nil {
+		m.addEntry(transcriptEntry{kind: entryError, title: "plan", body: err.Error()})
+		return false
+	}
+	if m.planWorking {
+		m.addEntry(transcriptEntry{kind: entrySystem, title: "plan", body: "正在暂停计划，等待当前执行退出。"})
+	}
+	return true
 }
 
 func (m *appModel) handleStreamMACommand(invocation string) tea.Cmd {

@@ -375,6 +375,7 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case planFinalizedMsg:
 		m.tokenMonitor.live.endTurn(time.Now())
 		m.planWorking = false
+		m.toolCancelRequested = false
 		m.planMode, m.goalMode = true, false
 		m.turnStartedAt = time.Time{}
 		m.turnID = ""
@@ -384,6 +385,7 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case planStoppedMsg:
 		m.tokenMonitor.live.endTurn(time.Now())
 		m.planWorking = false
+		m.toolCancelRequested = false
 		waiting := msg.reason == "paused" || msg.reason == "awaiting_input"
 		m.planMode = waiting
 		m.turnStartedAt = time.Time{}
@@ -901,6 +903,11 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.toolCancelRequested = true
 						return m, nil
 					}
+				}
+				// Plan 回合由 plan runtime 自行驱动：只取消 engine turn 会被当成
+				// 失败收尾，且 UI 没有它的 ctx。先暂停 plan，再取消当前 turn。
+				if m.planWorking {
+					m.requestPlanPause()
 				}
 				if canceler, ok := m.runner.(ForegroundCancelRunner); ok {
 					canceler.CancelTurn()
