@@ -167,14 +167,20 @@ func (o TaskOrchestrator) emit(event TaskEvent) {
 // the task orchestration boundary without exposing Engine internals publicly.
 type runnerTurnExecutor struct{ runner *Engine }
 
+// ExecuteTurn runs inside runTurnWithTiming, which already registered the
+// cancellable turn; registering again would clear the outer handle when the
+// inner turn returns.
 func (e runnerTurnExecutor) ExecuteTurn(ctx context.Context, input message.Message, timing *TurnTiming) (TurnExecution, error) {
-	return e.runner.ExecuteTurn(ctx, input, timing)
+	return e.runner.runSingleTurnWithTiming(ctx, input, timing)
 }
 
 // ExecuteTurn runs exactly one model/tool turn without task-level automatic
-// continuation. SessionActor uses this public seam for Goal/Plan runtimes.
+// continuation. SessionActor uses this public seam for Goal/Plan runtimes, so
+// the turn must be registered for CancelTurn just like chat turns.
 func (runner *Engine) ExecuteTurn(ctx context.Context, input message.Message, timing *TurnTiming) (TurnExecution, error) {
-	return runner.runSingleTurnWithTiming(ctx, input, timing)
+	turnCtx, finishTurn := runner.beginActiveTurn(ctx)
+	defer finishTurn()
+	return runner.runSingleTurnWithTiming(turnCtx, input, timing)
 }
 
 func (e runnerTurnExecutor) SetTurnToolFilter(filter ToolFilter) {
@@ -237,11 +243,11 @@ func taskIDFromTiming(timing *TurnTiming) string {
 var _ TurnExecutor = runnerTurnExecutor{}
 var _ CompletionEvaluator = runnerCompletionEvaluator{}
 
-// GoalTurnExecutor exposes the existing single-turn adapter to higher-level
-// goal orchestration without exposing Engine's tool-loop internals.
+// GoalTurnExecutor exposes the cancellable single-turn entry point to
+// higher-level goal/plan orchestration.
 func (runner *Engine) GoalTurnExecutor() TurnExecutor {
 	if runner == nil {
 		return nil
 	}
-	return runnerTurnExecutor{runner: runner}
+	return runner
 }
