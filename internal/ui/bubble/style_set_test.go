@@ -78,3 +78,19 @@ func TestSelectionCursorAndChosenStandOutFromNormal(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectionDetailIsLighterThanOptions(t *testing.T) {
+	for _, item := range theme.List() {
+		styles := NewStyleSet(item.Colors)
+		detail := styles.SelectionDetail
+		if item.Colors.TerminalBackground == "" {
+			if !detail.GetFaint() {
+				t.Fatalf("theme %s description is not dimmed on a terminal-native palette", item.ID)
+			}
+			continue
+		}
+		if detail.GetForeground() == styles.SelectionNormal.GetForeground() || detail.GetForeground() == styles.StatusMuted.GetForeground() {
+			t.Fatalf("theme %s description color too close to option text", item.ID)
+		}
+	}
+}

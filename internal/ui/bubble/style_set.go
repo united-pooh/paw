@@ -17,7 +17,7 @@ type StyleSet struct {
 	ContextCache, ContextUsed, ContextFree, ContextThinking                                                                    lipgloss.Style
 	TerminalInputLabel, TerminalInputText                                                                                      lipgloss.Style
 	Modal, ModalTitle, SelectionFocused, SelectionNormal, SelectionSelected, SelectionFocusedSelected, Unselected              lipgloss.Style
-	SelectionRecommended, SelectionChosen                                                                                      lipgloss.Style
+	SelectionRecommended, SelectionChosen, SelectionDetail                                                                     lipgloss.Style
 	StatusRunning, StatusSuccess, StatusWarning, StatusError, StatusMuted                                                      lipgloss.Style
 	Notice, NoticeHover                                                                                                        lipgloss.Style
 }
@@ -73,6 +73,7 @@ func NewStyleSet(p theme.Palette) StyleSet {
 		SelectionNormal:          lipgloss.NewStyle().Foreground(c.LipglossColor(colorBody)).Background(surface),
 		SelectionFocused:         lipgloss.NewStyle().Foreground(c.LipglossColor(colorSignal)).Background(surface).Bold(true),
 		SelectionChosen:          lipgloss.NewStyle().Foreground(c.LipglossColor(colorBody)).Background(surface).Bold(true),
+		SelectionDetail:          lipgloss.NewStyle().Foreground(c.LipglossColor(colorTextMuted)).Background(bg),
 		SelectionSelected:        lipgloss.NewStyle().Background(c.LipglossColor(colorBody)).Foreground(surface).Bold(true),
 		SelectionFocusedSelected: lipgloss.NewStyle().Background(c.LipglossColor(colorBody)).Foreground(surface).Bold(true),
 		Unselected:               lipgloss.NewStyle().Foreground(c.LipglossColor(colorUnselectedProvider)).Background(surface),
@@ -91,6 +92,8 @@ func NewStyleSet(p theme.Palette) StyleSet {
 		s.MarkdownCode = s.MarkdownCode.Bold(true)
 		s.SelectionSelected = s.SelectionNormal.Reverse(true).Bold(true)
 		s.SelectionFocusedSelected = s.SelectionSelected
+		// 终端调色板没有 RGB 弱化色，说明文字用暗淡属性与选项拉开明度。
+		s.SelectionDetail = lipgloss.NewStyle().Faint(true)
 		s.SelectionRecommended = lipgloss.NewStyle().Foreground(c.LipglossColor(colorStatusWarning)).Reverse(true).Bold(true)
 		s.MarkdownHighlight = lipgloss.NewStyle().Foreground(c.LipglossColor(colorMarkdownHighlight)).Bold(true).Underline(true)
 		s.MarkdownCodeBlockLabel = lipgloss.NewStyle().Foreground(c.LipglossColor(colorSignal)).Bold(true)

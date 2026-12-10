@@ -300,7 +300,7 @@ func renderSelectionDetail(m appModel, detail selectionDetailLine, width int) st
 	railStyle := lipgloss.NewStyle().Foreground(m.styles.Colors.LipglossColor(colorMarkdownQuoteBorder))
 	textWidth := maxInt(1, width-terminalCellWidth(detail.indent+detail.rail+detail.gap))
 	return detail.indent + railStyle.Render(detail.rail) + detail.gap +
-		m.styles.StatusMuted.Render(truncateStyledCellLine(detail.text, textWidth))
+		m.styles.SelectionDetail.Render(truncateStyledCellLine(detail.text, textWidth))
 }
 
 func selectionAnswerRows(d *selectionDock, width int) []selectionAnswerRow {
