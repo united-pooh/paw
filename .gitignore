@@ -90,3 +90,6 @@ skills-lock.json
 /docs/codex/
 /scripts/build_history_chunks.py
 /scripts/chunk_search.py
+
+# README 截图
+!docs/images/*.png
