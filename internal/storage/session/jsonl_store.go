@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const defaultSessionsDir = "sessions"
@@ -1549,13 +1550,18 @@ func (s *JSONLStore) ListSessions(ctx context.Context) ([]SessionSummary, error)
 	return summaries, nil
 }
 
-// firstUserMessagePreview 返回记录集中第一条用户消息的前 80 字节摘要。
+// firstUserMessagePreview 返回记录集中第一条用户消息不超过 80 字节的摘要，
+// 截断点落在字符边界上。
 func firstUserMessagePreview(records []Record) string {
 	for _, rec := range records {
 		if rec.Message.Role == "user" && rec.Message.Content != "" {
 			msg := rec.Message.Content
 			if len(msg) > 80 {
-				msg = msg[:80]
+				cut := 80
+				for cut > 0 && !utf8.RuneStart(msg[cut]) {
+					cut--
+				}
+				msg = msg[:cut]
 			}
 			return msg
 		}

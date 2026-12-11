@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"paw/internal/message"
 	"paw/internal/platform/pawpath"
@@ -311,6 +312,26 @@ func TestListSessions_FirstUserMessageTruncated(t *testing.T) {
 	}
 	if got := summaries[0].FirstMessage; got != longMsg[:80] {
 		t.Fatalf("FirstMessage = %q, want first 80 chars", got)
+	}
+}
+
+func TestListSessions_FirstUserMessageTruncatesOnRuneBoundary(t *testing.T) {
+	store := newTestStore(t)
+	longMsg := `Count 把 "Hello," 和 "hello" 算成了两个词，去掉标点后再统计，顺便补个测试`
+	createTestSession(t, store, "session-cjk", []message.Message{
+		{Role: message.RoleUser, Content: longMsg},
+	})
+
+	summaries, err := store.ListSessions(context.Background())
+	if err != nil || len(summaries) != 1 {
+		t.Fatalf("ListSessions() = %d items, err %v", len(summaries), err)
+	}
+	got := summaries[0].FirstMessage
+	if !utf8.ValidString(got) || !strings.HasPrefix(longMsg, got) {
+		t.Fatalf("FirstMessage = %q, want a valid UTF-8 prefix", got)
+	}
+	if len(got) > 80 || len(got) < 78 {
+		t.Fatalf("FirstMessage length = %d bytes, want the longest prefix within 80", len(got))
 	}
 }
 
