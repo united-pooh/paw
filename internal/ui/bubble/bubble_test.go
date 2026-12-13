@@ -5243,22 +5243,14 @@ func TestMarkdownCodeBlockShowsOnlyLanguageLabel(t *testing.T) {
 	}
 }
 
-func TestMarkdownCodeBlockCentersLanguageLabel(t *testing.T) {
+func TestMarkdownCodeBlockPlacesLanguageLabelLeft(t *testing.T) {
 	rendered := ansi.Strip(renderMarkdown("```text\nhello\n```", 80))
 	lines := strings.Split(rendered, "\n")
 	if len(lines) != 3 {
 		t.Fatalf("rendered code block lines = %d, want 3:\n%s", len(lines), rendered)
 	}
-	const chip = " text "
-	start := strings.Index(lines[0], chip)
-	if start < 0 {
-		t.Fatalf("top border = %q, want %q", lines[0], chip)
-	}
-	leftWidth := terminalCellWidth(lines[0][:start])
-	rightWidth := terminalCellWidth(lines[0][start+len(chip):])
-	diff := leftWidth - rightWidth
-	if diff < -1 || diff > 1 {
-		t.Fatalf("top border is not centered: left=%d right=%d line=%q", leftWidth, rightWidth, lines[0])
+	if !strings.HasPrefix(lines[0], "╭─ text ") {
+		t.Fatalf("top border = %q, want language label at the left edge", lines[0])
 	}
 }
 

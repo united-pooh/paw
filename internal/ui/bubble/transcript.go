@@ -302,6 +302,7 @@ func (m *appModel) consumeAssistantStreamDelta(delta string) {
 		m.finalizeThinkingStream()
 	}
 	var committed string
+	m.assistantStream.keepTabs = true
 	if m.currentSettings().UI.TranscriptOutputMode == settings.TranscriptOutputModeChar {
 		committed = m.assistantStream.PushCharacters(delta)
 	} else {
@@ -2657,7 +2658,11 @@ func renderEntryBodyAt(entry transcriptEntry, width int, at time.Time, showThink
 		return renderToolTransactionEntry(entry, width, at)
 	}
 	body := entry.body
-	if entry.kind != entryUser {
+	switch entry.kind {
+	case entryUser:
+	case entryAssistant:
+		body = sanitizeTerminalTextKeepTabs(body)
+	default:
 		body = sanitizeTerminalText(body)
 	}
 	body = strings.TrimRight(body, "\n")

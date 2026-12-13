@@ -270,13 +270,15 @@ func renderExtendedTeXFence(lines []string, start, width int) (string, int, bool
 			break
 		}
 	}
-	body := strings.Join(lines[start+1:end], "\n")
+	body := strings.Join(stripFenceIndent(lines[start+1:end], fenceIndentWidth(lines[start])), "\n")
 	last := minInt(end, len(lines)-1)
+	closed := end < len(lines)
 	if lang == "tikzcd" {
-		if end < len(lines) {
-			return styleTeXBlock(renderTikZBlock(body, body, width)), last, true
+		tikz := expandDisplayTabs(body)
+		if closed {
+			return styleTeXBlock(renderTikZBlock(tikz, tikz, width)), last, true
 		}
-		return styleTeXBlock(renderTeXLiteral(body, width)), last, true
+		return styleTeXBlock(renderTeXLiteral(tikz, width)), last, true
 	}
-	return renderCodeBlock(lang, body, width), last, true
+	return renderCodeBlockCopyable(lang, body, width, closed), last, true
 }

@@ -256,10 +256,20 @@ func (m appModel) handleTranscriptMouse(msg tea.MouseMsg) (appModel, bool, tea.C
 	}
 }
 
-// performTranscriptClick 执行单击位置的“可点击位置”动作（链接 / reasoning / 工具行）。
+// performTranscriptClick 执行单击位置的“可点击位置”动作（代码块复制 / 链接 / reasoning / 工具行）。
 // 由延迟消息触发；双击窗口内到达第二次按下时，seq 失配使消息被丢弃。
 func (m appModel) performTranscriptClick(point selectionPoint) (appModel, bool, tea.Cmd) {
-	if target := m.transcriptHyperlinkAtPoint(point); target != "" {
+	target := m.transcriptHyperlinkTargetAtPoint(point)
+	if id, ok := codeCopyIDFromTarget(target); ok {
+		m.refreshViewportPreservingOffset()
+		source, found := lookupCodeCopy(id)
+		if !found {
+			return m, true, nil
+		}
+		_ = writeClipboard(source)
+		return m, true, tea.Batch(writeClipboardOSC52(source), m.showCopyToast(utf8.RuneCountInString(source)))
+	}
+	if isClickableTerminalTarget(target) {
 		m.refreshViewportPreservingOffset()
 		return m, true, openTerminalURLCmd(target)
 	}
@@ -653,13 +663,15 @@ func (m *appModel) transcriptLineSnapshots() []transcriptLineSnapshot {
 	return m.transcriptLineCache
 }
 
-func (m *appModel) transcriptHyperlinkAtPoint(point selectionPoint) string {
+// transcriptHyperlinkTargetAtPoint 返回单击位置上的原始 OSC 8 target（不做
+// 可打开性过滤）：普通链接与代码块复制按钮（paw-copy:）共用一次命中扫描。
+func (m *appModel) transcriptHyperlinkTargetAtPoint(point selectionPoint) string {
 	if m == nil {
 		return ""
 	}
 	m.ensureTranscriptLinesAt(maxInt(20, m.viewport.Width), m.showThinking, m.animationNow())
 	content := strings.Join(m.transcriptLines, "\n")
-	return terminalHyperlinkAtPoint(content, normalizeTranscriptHyperlinkPoint(content, point))
+	return terminalHyperlinkTargetAtPoint(content, normalizeTranscriptHyperlinkPoint(content, point))
 }
 
 // normalizeTranscriptHyperlinkPoint 将外部 assistant marker 的逻辑坐标
@@ -676,9 +688,17 @@ func normalizeTranscriptHyperlinkPoint(content string, point selectionPoint) sel
 	return point
 }
 
-// terminalHyperlinkAtPoint 返回渲染文本指定单元格上的 OSC 8 URL。
-// activeTarget 跨换行保留，以支持被终端宽度折行的长链接。
+// terminalHyperlinkAtPoint 返回渲染文本指定单元格上可打开的 OSC 8 URL。
 func terminalHyperlinkAtPoint(content string, point selectionPoint) string {
+	if target := terminalHyperlinkTargetAtPoint(content, point); isClickableTerminalTarget(target) {
+		return target
+	}
+	return ""
+}
+
+// terminalHyperlinkTargetAtPoint 返回渲染文本指定单元格上的原始 OSC 8 target。
+// activeTarget 跨换行保留，以支持被终端宽度折行的长链接。
+func terminalHyperlinkTargetAtPoint(content string, point selectionPoint) string {
 	if content == "" || point.row < 0 || point.col < 0 {
 		return ""
 	}
@@ -713,10 +733,7 @@ func terminalHyperlinkAtPoint(content string, point selectionPoint) string {
 
 		graphemeWidth := maxInt(1, width)
 		if row == point.row && point.col >= cell && point.col < cell+graphemeWidth {
-			if isClickableTerminalTarget(activeTarget) {
-				return activeTarget
-			}
-			return ""
+			return activeTarget
 		}
 		cell += graphemeWidth
 	}

@@ -19,7 +19,16 @@ const maxRenderedCodeBlockLines = 32
 func renderMarkdown(markdown string, width int) string {
 	width = maxInt(1, width)
 	proseWidth := minInt(width, 104)
-	lines := strings.Split(strings.TrimRight(markdown, "\n"), "\n")
+	// rawLines 保留 tab，供代码块登记复制原文；其余排版一律使用展开 tab 后
+	// 的 lines（宽度测量把 \t 当 0 宽，不展开会错位）。
+	rawLines := strings.Split(strings.TrimRight(markdown, "\n"), "\n")
+	lines := rawLines
+	if strings.ContainsRune(markdown, '\t') {
+		lines = make([]string, len(rawLines))
+		for index, line := range rawLines {
+			lines[index] = expandDisplayTabs(line)
+		}
+	}
 	parts := make([]string, 0, len(lines))
 
 	for i := 0; i < len(lines); i++ {
@@ -31,7 +40,7 @@ func renderMarkdown(markdown string, width int) string {
 			continue
 		}
 		if tuiTeXEnabled() {
-			if rendered, end, ok := renderExtendedTeXFence(lines, i, width); ok {
+			if rendered, end, ok := renderExtendedTeXFence(rawLines, i, width); ok {
 				parts = append(parts, rendered)
 				i = end
 				continue
@@ -40,14 +49,18 @@ func renderMarkdown(markdown string, width int) string {
 
 		if lang, ok := fencedCodeStart(trimmed); ok {
 			fenceStart := i
-			codeLines, end := collectFencedCodeLines(lines, i, lang)
+			codeLines, end := collectFencedCodeLines(rawLines, i, lang)
 			i = end
-			code := strings.Join(codeLines, "\n")
+			code := strings.Join(stripFenceIndent(codeLines, fenceIndentWidth(rawLines[fenceStart])), "\n")
+			// 只有闭合的围栏才登记复制原文：流式输出中每一帧的未闭合前缀都是
+			// 不同的内容，登记它们会让登记表随刷新次数膨胀。
+			closed := end > fenceStart && isFencedCodeClose(strings.TrimSpace(rawLines[end]))
 			if tuiTeXEnabled() && lang == "tikzcd" {
-				if isFencedCodeClose(strings.TrimSpace(lines[end])) && end > fenceStart {
-					parts = append(parts, styleTeXBlock(renderTikZBlock(code, code, width)))
+				tikz := expandDisplayTabs(code)
+				if closed {
+					parts = append(parts, styleTeXBlock(renderTikZBlock(tikz, tikz, width)))
 				} else {
-					parts = append(parts, styleTeXBlock(renderTeXLiteral(code, width)))
+					parts = append(parts, styleTeXBlock(renderTeXLiteral(tikz, width)))
 				}
 				continue
 			}
@@ -56,14 +69,14 @@ func renderMarkdown(markdown string, width int) string {
 			// 围栏/标题/引用标记）时才视为传输包装解开；纯文本片段（哪怕
 			// 占满整条消息）仍按代码面板渲染。
 			if strings.EqualFold(lang, "text") && end >= len(lines)-1 && onlyBlankParts(parts) && looksLikeMarkdownContent(code) {
-				parts = append(parts, renderMarkdown(code, width))
+				parts = append(parts, renderMarkdownWrapperBlock(lang, code, width, closed))
 				continue
 			}
 			// 未闭合的空围栏不渲染空面板。
 			if lang == "" && strings.TrimSpace(code) == "" {
 				continue
 			}
-			parts = append(parts, renderCodeBlock(lang, code, width))
+			parts = append(parts, renderCodeBlockCopyable(lang, code, width, closed))
 			continue
 		}
 		if tuiTeXEnabled() {
@@ -91,12 +104,13 @@ func renderMarkdown(markdown string, width int) string {
 			// 连续引用行合并为一个引用块：剥离 ">"/"> " 前缀后递归按 Markdown
 			// 渲染（引用内的标题/列表/嵌套代码块都能正确呈现），再逐行加 │ 边栏。
 			var quoteLines []string
-			for i < len(lines) {
-				inner, isQuote := strings.CutPrefix(strings.TrimSpace(lines[i]), ">")
+			for i < len(rawLines) {
+				inner, isQuote := strings.CutPrefix(strings.TrimSpace(rawLines[i]), ">")
 				if !isQuote {
 					break
 				}
-				quoteLines = append(quoteLines, strings.TrimSpace(inner))
+				// 只剥 ">" 后的一个空格：引用内代码块的缩进属于原文。
+				quoteLines = append(quoteLines, strings.TrimPrefix(inner, " "))
 				i++
 			}
 			i--
@@ -255,11 +269,41 @@ func isMarkdownFenceLanguage(lang string) bool {
 	return lang == "markdown" || lang == "md"
 }
 
-// renderCodeBlock 渲染代码块，并将语言标签嵌入代码块顶边。
+// fenceIndentWidth 返回围栏开启行的前导空格数。
+func fenceIndentWidth(line string) int {
+	return len(line) - len(strings.TrimLeft(line, " "))
+}
+
+// stripFenceIndent 按 CommonMark 从每行内容去掉至多 indent 个前导空格：列表
+// 等容器内的围栏整体缩进，这部分缩进不属于代码原文。
+func stripFenceIndent(lines []string, indent int) []string {
+	if indent <= 0 {
+		return lines
+	}
+	out := make([]string, len(lines))
+	for index, line := range lines {
+		strip := 0
+		for strip < indent && strip < len(line) && line[strip] == ' ' {
+			strip++
+		}
+		out[index] = line[strip:]
+	}
+	return out
+}
+
+// renderCodeBlock 渲染一个已闭合的代码块，并将语言标签嵌入代码块顶边。
 func renderCodeBlock(lang, code string, width int) string {
+	return renderCodeBlockCopyable(lang, code, width, true)
+}
+
+// renderCodeBlockCopyable 渲染代码块；copyable 为 false（流式中未闭合的围栏）
+// 时不登记原文、不显示复制按钮。
+func renderCodeBlockCopyable(lang, code string, width int, copyable bool) string {
 	width = maxInt(1, width)
 	label := strings.TrimSpace(lang)
-	body := strings.TrimRight(code, "\n")
+	// source 是 fence 内的原文（tab 未展开、未截断），复制按钮拿到的就是它。
+	source := strings.TrimRight(code, "\n")
+	body := source
 	if body == "" {
 		body = " "
 	}
@@ -268,17 +312,23 @@ func renderCodeBlock(lang, code string, width int) string {
 	// Markdown normally; otherwise headings and task lists leak their syntax
 	// markers into the terminal (for example: "### 根因" and "- [ ] ...").
 	if isMarkdownFenceLanguage(label) {
-		return renderMarkdown(body, width)
+		return renderMarkdownWrapperBlock(label, source, width, copyable)
 	}
-	return renderCodeBlockPanel(body, width, label)
+	if label == "" {
+		label = "txt"
+	}
+	copyID := ""
+	if copyable {
+		copyID = registerCodeCopy(source)
+	}
+	return renderCodeBlockPanel(body, width, label, copyID)
 }
 
-func renderCodeBlockPanel(code string, width int, label string) string {
+func renderCodeBlockPanel(code string, width int, label, copyID string) string {
 	width = maxInt(1, width)
-	// tab 统一展开为 4 空格（与 lipgloss Render 的展开宽度一致）：宽度测量把
-	// \t 当 0 宽、渲染却展开成 4 格，两者不一致会让 token 被错误换行、
-	// 边框错位、缩进看起来丢失。
-	code = strings.ReplaceAll(code, "\t", "    ")
+	// tab 按制表位展开为空格：宽度测量把 \t 当 0 宽、终端却会展开它，两者
+	// 不一致会让 token 被错误换行、边框错位、缩进看起来丢失。
+	code = expandDisplayTabs(code)
 	blockWidth := markdownCodeBlockWidth(code, label, width)
 	// 代码块按 fence 语言做 token 级语法高亮（base 叠加代码块底色，避免
 	// token 的 SGR reset 丢背景）；未知语言保持纯文本，不做猜测性上色。
@@ -295,7 +345,7 @@ func renderCodeBlockPanel(code string, width int, label string) string {
 	textWidth := maxInt(1, blockWidth-4)
 	lines := limitRenderedCodeBlockLines(wrapStyledCellText(code, textWidth), maxRenderedCodeBlockLines)
 	rendered := make([]string, 0, len(lines)+2)
-	rendered = append(rendered, renderCodeBlockTopBorder(label, blockWidth))
+	rendered = append(rendered, renderCodeBlockTopBorder(label, blockWidth, copyID))
 	for _, line := range lines {
 		// 左右留白放进 Render 内部，让边距也带上代码块底色。
 		body := restoreBackgroundAfterANSIReset(
@@ -342,31 +392,88 @@ func markdownCodeBlockWidth(code, label string, width int) int {
 		widest = maxInt(widest, terminalCellWidth(hiddenSummary))
 	}
 	required := maxInt(6, widest+4)
-	if label != "" {
-		required = maxInt(required, terminalCellWidth(label)+6)
-	}
+	required = maxInt(required, codeBlockTopBorderMinWidth(label, true))
 	return minInt(maxWidth, required)
 }
 
-func renderCodeBlockTopBorder(label string, width int) string {
+// codeBlockTopBorderMinWidth 返回顶边完整放下「╭─ 标签 ─ 复制 ─╮」所需的宽度
+// （标签与按钮之间至少一格填充）。
+func codeBlockTopBorderMinWidth(label string, withCopy bool) int {
+	required := terminalCellWidth("╭─") + 1 + terminalCellWidth("─╮")
+	if label = strings.TrimSpace(label); label != "" {
+		required += terminalCellWidth(label) + 2
+	}
+	if withCopy {
+		required += codeCopyChipWidth()
+	}
+	return required
+}
+
+// renderCodeBlockTopBorder 渲染「╭─ 标签 ───── 复制 ─╮」：标签靠左，复制按钮
+// 靠右。宽度不够时先截断标签、再去掉标签，最后才放弃按钮。
+func renderCodeBlockTopBorder(label string, width int, copyID string) string {
+	return renderCodeBlockHeaderLine("╭─", "─╮", label, width, copyID)
+}
+
+// renderCodeBlockHeaderLine 是代码块顶边与 markdown 包装块顶线的共用排版：
+// left + 标签 + 填充 + 复制按钮 + right，left/right 各占 2 格。
+func renderCodeBlockHeaderLine(left, right, label string, width int, copyID string) string {
 	label = strings.TrimSpace(label)
-	if label == "" || width < 7 {
-		return renderCodeBlockBorderLine("╭", "─", "╮", width)
+	plainLine := func() string {
+		fill := maxInt(0, width-terminalCellWidth(left)-terminalCellWidth(right))
+		return markdownCodeBlockBorderStyle.Render(left + strings.Repeat("─", fill) + right)
+	}
+	chipWidth := 0
+	if copyID != "" && width >= codeBlockTopBorderMinWidth("", true) {
+		chipWidth = codeCopyChipWidth()
+	}
+	if (label == "" && chipWidth == 0) || width < 7 {
+		return plainLine()
+	}
+	labelRoom := width - codeBlockTopBorderMinWidth("", chipWidth > 0) - 2
+	if labelRoom > 0 {
+		label = truncateStyledCellLine(label, labelRoom)
+	} else {
+		label = ""
+	}
+	if label == "" && chipWidth == 0 {
+		return plainLine()
 	}
 
-	label = truncateStyledCellLine(label, width-6)
-	if label == "" {
-		return renderCodeBlockBorderLine("╭", "─", "╮", width)
+	labelChip := ""
+	if label != "" {
+		labelChip = markdownCodeBlockLabelStyle.Render(" " + label + " ")
 	}
+	copyChip := ""
+	if chipWidth > 0 {
+		copyChip = renderCodeCopyChip(copyID)
+	}
+	fillWidth := maxInt(1, width-terminalCellWidth(left)-terminalCellWidth(right)-terminalCellWidth(labelChip)-chipWidth)
+	return markdownCodeBlockBorderStyle.Render(left) +
+		labelChip +
+		markdownCodeBlockBorderStyle.Render(strings.Repeat("─", fillWidth)) +
+		copyChip +
+		markdownCodeBlockBorderStyle.Render(right)
+}
 
-	chipText := " " + label + " "
-	chip := markdownCodeBlockLabelStyle.Render(chipText)
-	fillWidth := maxInt(0, width-2-terminalCellWidth(chipText))
-	leftWidth := fillWidth / 2
-	rightWidth := fillWidth - leftWidth
-	return markdownCodeBlockBorderStyle.Render("╭"+strings.Repeat("─", leftWidth)) +
-		chip +
-		markdownCodeBlockBorderStyle.Render(strings.Repeat("─", rightWidth)+"╮")
+// renderMarkdownWrapperBlock 渲染 ```markdown / ```md 以及整条消息的 ```text
+// 包装：内容照常按 Markdown 渲染，上下各加一条细横线标出范围，顶线带标签与
+// 复制按钮，复制得到 fence 内的 Markdown 原文。
+func renderMarkdownWrapperBlock(label, source string, width int, copyable bool) string {
+	width = maxInt(1, width)
+	source = strings.TrimRight(source, "\n")
+	ruleWidth := minInt(width, 104)
+	copyID := ""
+	if copyable {
+		copyID = registerCodeCopy(source)
+	}
+	header := renderCodeBlockHeaderLine("──", "──", label, ruleWidth, copyID)
+	footer := markdownCodeBlockBorderStyle.Render(strings.Repeat("─", ruleWidth))
+	body := renderMarkdown(source, width)
+	if strings.TrimSpace(ansi.Strip(body)) == "" {
+		return header + "\n" + footer
+	}
+	return header + "\n" + body + "\n" + footer
 }
 
 func renderCodeBlockBorderLine(left, fill, right string, width int) string {

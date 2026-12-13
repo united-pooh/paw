@@ -177,6 +177,9 @@ type streamLineBuffer struct {
 	column      int
 	width       int
 	hasContent  bool
+	// keepTabs 让行模式输出原样保留 \t（仍按制表位推进列宽），供 assistant
+	// Markdown 把含 tab 的代码原文登记给复制按钮；tab 的显示展开由渲染层负责。
+	keepTabs bool
 	// characterQueue stores complete display tokens received in char output mode
 	// but not yet released to the transcript. The queue is the complete buffered
 	// canonical stream; rendering advances it one grapheme at a time.
@@ -334,6 +337,10 @@ func (b *streamLineBuffer) accept(text string, width int, final bool) string {
 			b.column = 0
 		case displayTokenTab:
 			spaces := streamTabWidth - b.column%streamTabWidth
+			if b.keepTabs {
+				b.appendToken(&out, "\t", spaces, width)
+				continue
+			}
 			for range spaces {
 				b.appendToken(&out, " ", 1, width)
 			}
@@ -377,9 +384,15 @@ func displayTokens(text string) []displayToken {
 }
 
 func sanitizeTerminalText(text string) string {
+	return expandDisplayTabs(sanitizeTerminalTextKeepTabs(text))
+}
+
+// sanitizeTerminalTextKeepTabs 只清理终端控制序列、保留 tab：assistant 的
+// Markdown 需要把代码块原文（含 tab）登记给复制按钮，tab 的显示展开由
+// renderMarkdown 负责。
+func sanitizeTerminalTextKeepTabs(text string) string {
 	var sanitizer terminalTextSanitizer
-	safe := sanitizer.Push(text) + sanitizer.Flush()
-	return expandDisplayTabs(safe)
+	return sanitizer.Push(text) + sanitizer.Flush()
 }
 
 func expandDisplayTabs(text string) string {

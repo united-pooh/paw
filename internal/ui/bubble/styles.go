@@ -44,6 +44,7 @@ var (
 	markdownCodeBlockStyle       lipgloss.Style
 	markdownCodeBlockBorderStyle lipgloss.Style
 	markdownCodeBlockLabelStyle  lipgloss.Style
+	markdownCodeCopyChipStyle    lipgloss.Style
 	markdownQuoteStyle           lipgloss.Style
 	transcriptPanelStyle         lipgloss.Style
 	mainFrameStyle               lipgloss.Style
@@ -225,6 +226,9 @@ func rebuildLegacyStyles() {
 	markdownCodeBlockLabelStyle = lipgloss.NewStyle().
 		Foreground(colorManager.LipglossColor(colorTerminalBackground)).
 		Background(colorManager.LipglossColor(colorSignal)).
+		Bold(true)
+	markdownCodeCopyChipStyle = lipgloss.NewStyle().
+		Foreground(colorManager.LipglossColor(colorMarkdownLink)).
 		Bold(true)
 	if colorManager.palette.TerminalBackground == "" {
 		markdownCodeBlockLabelStyle = lipgloss.NewStyle().Foreground(colorManager.LipglossColor(colorSignal)).Bold(true)
