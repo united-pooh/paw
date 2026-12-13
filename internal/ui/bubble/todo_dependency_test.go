@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 	"paw/internal/runtime/task"
 	"paw/internal/todo"
 
@@ -200,5 +202,44 @@ func TestTodoDockMouseHitIgnoresStatusLineBelow(t *testing.T) {
 	}
 	if wheel(todoTop + layout.todoHeight) {
 		t.Fatalf("wheel on status line row %d hit the todo dock", todoTop+layout.todoHeight)
+	}
+}
+
+func TestBlockedTodoUsesWarningStyle(t *testing.T) {
+	previousProfile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previousProfile) })
+
+	snapshot := dependencyTodo(t, `["fix"]`)
+	var ship, done todo.Item
+	for _, item := range snapshot.Items {
+		switch item.ID {
+		case "ship":
+			ship = item
+		case "done":
+			done = item
+		}
+	}
+	rows := renderTodoTreeItem(snapshot, ship, 40, "", "")
+	if len(rows) < 2 {
+		t.Fatalf("blocked todo rendered %d rows, want item + 等待 row", len(rows))
+	}
+	if !strings.Contains(rows[0].text, todoBlockedStyle.Render("⊘")) {
+		t.Fatalf("blocked mark not in warning style: %q", rows[0].text)
+	}
+	if strings.Contains(rows[0].text, todoPendingStyle.Render("⊘")) {
+		t.Fatalf("blocked mark still uses pending style: %q", rows[0].text)
+	}
+	warningPrefix := strings.TrimSuffix(todoBlockedSummaryStyle.Render("x"), "x\x1b[0m")
+	if warningPrefix == strings.TrimSuffix(todoSummaryStyle.Render("x"), "x\x1b[0m") {
+		t.Fatalf("warning summary style is indistinguishable from the normal summary style")
+	}
+	if !strings.Contains(ansi.Strip(rows[1].text), "等待") || !strings.HasPrefix(rows[1].text, warningPrefix) {
+		t.Fatalf("等待 row not in warning summary style: %q", rows[1].text)
+	}
+
+	doneRows := renderTodoTreeItem(snapshot, done, 40, "", "")
+	if strings.Contains(doneRows[0].text, todoBlockedStyle.Render("☑")) || !strings.Contains(doneRows[0].text, todoCompletedStyle.Render("☑")) {
+		t.Fatalf("completed todo changed style: %q", doneRows[0].text)
 	}
 }

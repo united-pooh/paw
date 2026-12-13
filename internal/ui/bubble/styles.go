@@ -94,6 +94,8 @@ var (
 	todoPendingStyle             lipgloss.Style
 	todoExplanationStyle         lipgloss.Style
 	todoSummaryStyle             lipgloss.Style
+	todoBlockedStyle             lipgloss.Style
+	todoBlockedSummaryStyle      lipgloss.Style
 	selectedTranscriptLineStyle  lipgloss.Style
 	syntaxKeywordStyle           lipgloss.Style
 	syntaxStringStyle            lipgloss.Style
@@ -406,6 +408,11 @@ func rebuildLegacyStyles() {
 		Italic(true)
 	todoSummaryStyle = lipgloss.NewStyle().
 		Foreground(colorManager.LipglossColor(colorMarkdownQuote))
+	todoBlockedStyle = lipgloss.NewStyle().
+		Foreground(colorManager.LipglossColor(colorStatusWarning)).
+		Bold(true)
+	todoBlockedSummaryStyle = lipgloss.NewStyle().
+		Foreground(colorManager.LipglossColor(colorStatusWarning))
 
 	if lowColorSelection || colorManager.palette.TerminalBackground == "" {
 		selectedTranscriptLineStyle = lipgloss.NewStyle().

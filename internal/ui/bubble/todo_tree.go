@@ -123,6 +123,10 @@ func renderTodoTreeItem(snapshot todo.Snapshot, item todo.Item, width int, branc
 	if len(blockers) > 0 || item.BlockedReason != "" {
 		icon = "⊘"
 	}
+	summaryStyle := todoSummaryStyle
+	if icon == "⊘" && item.Status != todo.StatusCompleted {
+		style, summaryStyle = todoBlockedStyle, todoBlockedSummaryStyle
+	}
 	mark := style.Render(icon)
 	content := truncateStyledCellLine(todoTreeLabel(item.Content), maxInt(1, width-terminalCellWidth(branch)-terminalCellWidth(icon)-1))
 	content = style.Copy().Strikethrough(item.Status == todo.StatusCompleted).Render(content)
@@ -135,10 +139,10 @@ func renderTodoTreeItem(snapshot todo.Snapshot, item todo.Item, width int, branc
 				break
 			}
 		}
-		rows = append(rows, todoTreeRow{text: fitStyledCellLine(todoSummaryStyle.Render(continuation+"  "+truncateStyledCellLine(label, maxInt(1, width-terminalCellWidth(continuation)-2))), width)})
+		rows = append(rows, todoTreeRow{text: fitStyledCellLine(summaryStyle.Render(continuation+"  "+truncateStyledCellLine(label, maxInt(1, width-terminalCellWidth(continuation)-2))), width)})
 	}
 	if item.BlockedReason != "" {
-		rows = append(rows, todoTreeRow{text: fitStyledCellLine(todoSummaryStyle.Render(continuation+"  "+truncateStyledCellLine("阻塞 · "+todoTreeLabel(item.BlockedReason), maxInt(1, width-terminalCellWidth(continuation)-2))), width)})
+		rows = append(rows, todoTreeRow{text: fitStyledCellLine(summaryStyle.Render(continuation+"  "+truncateStyledCellLine("阻塞 · "+todoTreeLabel(item.BlockedReason), maxInt(1, width-terminalCellWidth(continuation)-2))), width)})
 	}
 	return rows
 }
