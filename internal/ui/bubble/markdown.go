@@ -983,7 +983,7 @@ func renderInlineMarkdownWithStyles(line string, codeStyle, highlightStyle lipgl
 		content := rest[:end]
 		switch marker {
 		case "`":
-			rendered.WriteString(codeStyle.Render(content))
+			rendered.WriteString(renderInlineCodeSpan(content, codeStyle))
 		case "**", "__":
 			rendered.WriteString(renderTerminalLinksWithStyle(content, markdownBoldStyle))
 		case "==":
@@ -1093,6 +1093,49 @@ func renderTerminalHyperlink(label, target string) string {
 	return ansi.SetHyperlink(target) +
 		markdownLinkStyle.Render(label) +
 		ansi.ResetHyperlink()
+}
+
+// renderInlineCodeSpan 渲染行内代码。模型常把网址包在反引号里，其中的裸
+// http(s)/file URL 保留代码配色、加下划线并做成 OSC 8 链接；Markdown 链接
+// 语法在代码里是字面量，不解析。
+func renderInlineCodeSpan(content string, codeStyle lipgloss.Style) string {
+	textStyle := codeStyle.UnsetPadding()
+	var body strings.Builder
+	linked := false
+	plainStart := 0
+	writePlain := func(end int) {
+		if end > plainStart {
+			body.WriteString(textStyle.Render(content[plainStart:end]))
+		}
+	}
+	for index := 0; index < len(content); {
+		if hasTerminalTargetPrefix(content[index:]) {
+			if target := terminalURLCandidate(content[index:]); isClickableTerminalTarget(target) {
+				writePlain(index)
+				body.WriteString(ansi.SetHyperlink(target) +
+					textStyle.Underline(true).Render(target) +
+					ansi.ResetHyperlink())
+				index += len(target)
+				plainStart = index
+				linked = true
+				continue
+			}
+		}
+		_, size := utf8.DecodeRuneInString(content[index:])
+		index += size
+	}
+	if !linked {
+		return codeStyle.Render(content)
+	}
+	writePlain(len(content))
+	// 分段渲染后 padding 不能交给 Render（每段都会加），两侧留白单独补上。
+	padding := func(width int) string {
+		if width <= 0 {
+			return ""
+		}
+		return textStyle.Render(strings.Repeat(" ", width))
+	}
+	return padding(codeStyle.GetPaddingLeft()) + body.String() + padding(codeStyle.GetPaddingRight())
 }
 
 func parseMarkdownTerminalLink(text string) (label, target string, consumed int, ok bool) {

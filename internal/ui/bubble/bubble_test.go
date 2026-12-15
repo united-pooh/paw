@@ -4863,7 +4863,7 @@ func TestRenderInlineMarkdownMakesBareURLClickableAndStyled(t *testing.T) {
 	}
 }
 
-func TestRenderInlineMarkdownSupportsMarkdownLinksAndSkipsCode(t *testing.T) {
+func TestRenderInlineMarkdownSupportsMarkdownLinksAndCodeSpanURLs(t *testing.T) {
 	const (
 		target  = "https://example.com/guide"
 		codeURL = "https://example.com/code"
@@ -4876,8 +4876,8 @@ func TestRenderInlineMarkdownSupportsMarkdownLinksAndSkipsCode(t *testing.T) {
 	if !strings.Contains(rendered, wantLink) {
 		t.Fatalf("inline markdown = %q, want markdown OSC 8 link %q", rendered, wantLink)
 	}
-	if strings.Contains(rendered, ansi.SetHyperlink(codeURL)) {
-		t.Fatalf("inline markdown = %q, code span URL should not be clickable", rendered)
+	if !strings.Contains(rendered, ansi.SetHyperlink(codeURL)) {
+		t.Fatalf("inline markdown = %q, code span URL should be clickable", rendered)
 	}
 }
 

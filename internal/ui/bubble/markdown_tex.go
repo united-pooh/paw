@@ -89,7 +89,7 @@ func renderInlineTeX(line string, codeStyle, highlightStyle lipgloss.Style) stri
 			body := rest[marker:n]
 			if len(body) >= marker && strings.HasSuffix(body, strings.Repeat("`", marker)) {
 				body = body[:len(body)-marker]
-				out.WriteString(codeStyle.Render(body))
+				out.WriteString(renderInlineCodeSpan(body, codeStyle))
 			} else {
 				out.WriteString(rest[:n])
 			}
