@@ -189,8 +189,9 @@ func TestToolTrackLifecycleAndResultVisibility(t *testing.T) {
 	if errorEntry.toolStatus != "error" || errorEntry.toolExpanded {
 		t.Fatalf("error entry = %#v, want collapsed pending error", errorEntry)
 	}
+	// Bash 折叠时在行下方预览输出末尾，失败的输出同样可见。
 	rendered := ansi.Strip(renderTranscript(model.transcript, 80, true))
-	if !strings.Contains(strings.Split(rendered, "\n")[lineContaining(t, strings.Split(rendered, "\n"), " Shell  go test ./...")], "失败") || strings.Contains(rendered, "exit status 1") {
+	if !strings.Contains(strings.Split(rendered, "\n")[lineContaining(t, strings.Split(rendered, "\n"), " Shell  go test ./...")], "失败") || !strings.Contains(rendered, "exit status 1") {
 		t.Fatalf("rendered error transaction:\n%s", rendered)
 	}
 	if !model.toggleToolExpansion(len(model.transcript)-1, false) {

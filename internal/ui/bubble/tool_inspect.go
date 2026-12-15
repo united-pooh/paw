@@ -275,7 +275,7 @@ func (m *appModel) openToolInspect() (tea.Model, tea.Cmd) {
 	index := -1
 	for i := len(m.viewEntries) - 1; i >= 0 && index < 0; i-- {
 		entry := m.viewEntries[i]
-		if isToolTransaction(entry) {
+		if isInspectableToolEntry(entry) {
 			index = i
 			break
 		}
@@ -283,13 +283,13 @@ func (m *appModel) openToolInspect() (tea.Model, tea.Cmd) {
 		// 让检查模式落在内联后的可见工具行上。
 		if entry.kind == entryWorkSegment && entry.segment != nil {
 			for j := len(entry.segment.children) - 1; j >= 0; j-- {
-				if !isToolTransaction(entry.segment.children[j]) {
+				if !isInspectableToolEntry(entry.segment.children[j]) {
 					continue
 				}
 				m.setWorkSegmentExpanded(entry.segment, true)
 				m.recomputeViewEntries()
 				for k := len(m.viewEntries) - 1; k >= 0; k-- {
-					if isToolTransaction(m.viewEntries[k]) {
+					if isInspectableToolEntry(m.viewEntries[k]) {
 						index = k
 						break
 					}
@@ -448,7 +448,7 @@ func (m *appModel) moveToolInspection(direction int) {
 		if next < 0 || next >= len(m.viewEntries) {
 			return
 		}
-		if isToolTransaction(m.viewEntries[next]) {
+		if isInspectableToolEntry(m.viewEntries[next]) {
 			break
 		}
 	}

@@ -81,7 +81,7 @@ func buildWorkSegmentEntry(children []transcriptEntry) (transcriptEntry, bool) {
 		case entryReasoning, entryThinking:
 			data.hasReasoning = true
 		case entryTool:
-			if isBookkeepingToolEntry(child) {
+			if isBookkeepingToolEntry(child) || isHiddenToolEntry(child) {
 				continue
 			}
 			data.toolCalls++
@@ -410,11 +410,18 @@ func renderWorkSegmentChild(child transcriptEntry, width, bodyWidth int, at time
 		}
 		return indentLines(thinkingBodyStyle.Width(bodyWidth).Render(content), transcriptEntryGutter)
 	case entryTool:
+		if isHiddenToolEntry(child) {
+			return ""
+		}
 		line := firstToolEntryLine(child.body)
 		if line == "" && strings.TrimSpace(child.toolName) == "" {
 			return ""
 		}
-		summary := renderCompactToolSummary(child, toolEntryContentWidth(bodyWidth, toolBorderlessStyle), at)
+		rowWidth := toolEntryContentWidth(bodyWidth, toolBorderlessStyle)
+		summary := renderCompactToolSummary(child, rowWidth, at)
+		if preview := renderToolRowPreview(child, rowWidth); preview != "" {
+			summary += "\n" + preview
+		}
 		return indentLines(summary, transcriptEntryGutter)
 	default:
 		return strings.TrimRight(renderEntryAt(child, width, at, showThinking), "\n")
@@ -439,23 +446,30 @@ func renderWorkSegmentLive(data *workSegmentData, width, bodyWidth int, at time.
 }
 
 // workSegmentLiveWindow 渲染 12 行滚动窗口：子条目按时间序 compact 渲染，
-// 只保留最后 12 行（自动滚动到最新）。
+// 只保留最后 12 行（自动滚动到最新）。截断落在工具块中间时连同剩下的预览
+// 行一起丢掉，窗口顶部不出现没有工具行的孤立预览。
 func workSegmentLiveWindow(data *workSegmentData, width, bodyWidth int, at time.Time) string {
 	var lines []string
+	// orphan[i] 为真表示第 i 行是工具块里工具行之后的预览行。
+	var orphan []bool
 	for _, child := range data.children {
 		childRendered := renderWorkSegmentChild(child, width, bodyWidth, at, false)
 		if childRendered == "" {
 			continue
 		}
-		lines = append(lines, strings.Split(childRendered, "\n")...)
+		for index, line := range strings.Split(childRendered, "\n") {
+			lines = append(lines, line)
+			orphan = append(orphan, child.kind == entryTool && index > 0)
+		}
 	}
 	if len(lines) == 0 {
 		return ""
 	}
-	if len(lines) > workSegmentLiveWindowRows {
-		lines = lines[len(lines)-workSegmentLiveWindowRows:]
+	start := maxInt(0, len(lines)-workSegmentLiveWindowRows)
+	for start < len(lines)-1 && start > 0 && orphan[start] {
+		start++
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines[start:], "\n")
 }
 
 // workSegmentHitAtTranscriptRow 命中的行是否属于一个可点击的工作段标题

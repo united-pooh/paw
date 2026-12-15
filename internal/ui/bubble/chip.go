@@ -26,12 +26,23 @@ const (
 	chipKindTool
 )
 
+// mcpToolChipKinds 让动作明确的 MCP 工具使用原生类别 chip（键为归一后的
+// server__action），一眼区分搜索与抓取网页；未列出的仍显示 server 名。
+var mcpToolChipKinds = map[string]chipKind{
+	"anysearch__search":       chipKindSearch,
+	"anysearch__batch_search": chipKindSearch,
+	"anysearch__extract":      chipKindWeb,
+}
+
 // chipKindForTool 把原始工具名归一到类别。原生工具名是 PascalCase
 // （Read/Write/Edit/Bash/Grep/Glob/LS/WebFetch）；MCP 工具带 server__action
 // 命名空间，归到插件。
 func chipKindForTool(name string) chipKind {
 	name = strings.ToLower(strings.TrimSpace(name))
-	if _, _, namespaced := splitToolName(name); namespaced {
+	if server, action, namespaced := splitToolName(name); namespaced {
+		if kind, ok := mcpToolChipKinds[server+"__"+action]; ok {
+			return kind
+		}
 		return chipKindPlugin
 	}
 	switch name {

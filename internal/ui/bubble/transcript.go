@@ -2213,6 +2213,13 @@ func renderGroupedToolEntryWithHover(entry transcriptEntry, width int, at time.T
 	if !entry.toolGroupOpen {
 		return borderStyle.Width(contentWidth).Render(summary)
 	}
+	if lines, ok := toolResultViewLines(entry); ok {
+		limit := maxRenderedToolDetailLines
+		if fullResult && entry.toolFocused {
+			limit = 0
+		}
+		return borderStyle.Width(contentWidth).Render(summary + "\n" + renderToolViewLines(lines, innerWidth, limit))
+	}
 	result := toolResultForDisplay(entry)
 	if isTaskToolEntry(entry) {
 		result = renderTaskToolDetail(entry)
@@ -2303,6 +2310,9 @@ func renderTaskToolDetail(entry transcriptEntry) string {
 }
 
 func toolResultForDisplay(entry transcriptEntry) string {
+	if lines, ok := toolResultViewLines(entry); ok {
+		return toolDetailLinesText(lines)
+	}
 	result := entry.toolResult
 	name := toolEntryDisplayName(entry)
 	if entry.fileMutationKnown && entry.isFileMutation || (!entry.fileMutationKnown && isFileMutationTool(name)) {
@@ -2756,7 +2766,17 @@ func isToolTransaction(entry transcriptEntry) bool {
 		(entry.toolName != "" || entry.toolUseID != "" || entry.toolStatus != "" || entry.title == "tool")
 }
 
+// toolEntryStatus 返回工具条目的显示状态。Bash 非零退出时执行器只在结果末尾
+// 追加退出状态、不报错，这里按失败显示。
 func toolEntryStatus(entry transcriptEntry) string {
+	status := toolEntryReportedStatus(entry)
+	if status == "ok" && bashEntryExitFailed(entry) {
+		return "error"
+	}
+	return status
+}
+
+func toolEntryReportedStatus(entry transcriptEntry) string {
 	status := strings.ToLower(strings.TrimSpace(entry.toolStatus))
 	switch status {
 	case "running", "ok", "error":
@@ -2797,6 +2817,9 @@ func renderToolTransactionEntry(entry transcriptEntry, width int, at time.Time) 
 }
 
 func renderToolTransactionEntryWithHover(entry transcriptEntry, width int, at time.Time, hovered bool) string {
+	if isHiddenToolEntry(entry) {
+		return ""
+	}
 	status := toolEntryStatus(entry)
 	// 工具卡无竖栏：状态只由行尾彩色状态词与 chip 表达；hover 高亮由
 	// summary 渲染器的下划线承担。
@@ -2810,7 +2833,13 @@ func renderToolTransactionEntryWithHover(entry transcriptEntry, width int, at ti
 	}
 
 	if status == "running" || !entry.toolExpanded {
+		if preview := renderToolRowPreview(entry, innerWidth); preview != "" {
+			return borderStyle.Width(contentWidth).Render(summary + "\n" + preview)
+		}
 		return borderStyle.Width(contentWidth).Render(summary)
+	}
+	if lines, ok := toolResultViewLines(entry); ok {
+		return borderStyle.Width(contentWidth).Render(summary + "\n" + renderToolViewLines(lines, innerWidth, 0))
 	}
 
 	result := entry.toolResult
@@ -2877,17 +2906,32 @@ func renderCompactToolSummaryWithHover(entry transcriptEntry, width int, at time
 		statusLabel, labelStyle = "", lipgloss.NewStyle().Foreground(colorManager.LipglossColor(colorTextMuted))
 	}
 	statusText := strings.TrimSpace(statusLabel + " " + duration)
+	summaryText, summaryAlarming := toolResultSummary(entry)
 
 	const statusGap = 2
+	tailWidth := func() int {
+		tail := terminalCellWidth(statusText)
+		if summaryText != "" {
+			if tail > 0 {
+				tail += statusGap
+			}
+			tail += terminalCellWidth(summaryText)
+		}
+		return tail
+	}
 	fixedWithoutName := func() int {
 		fixed := terminalCellWidth(focusPrefix) + terminalCellWidth(lead)
-		if statusText != "" {
-			fixed += statusGap + terminalCellWidth(statusText)
+		if tail := tailWidth(); tail > 0 {
+			fixed += statusGap + tail
 		}
 		return fixed
 	}
-	// 宽度预算收紧顺序：时长 → 成功行整个状态段 → chip 退化为纯文本标签 → 截断标签 → 截断目标。
+	// 宽度预算收紧顺序：结果摘要 → 时长 → 成功行整个状态段 → chip 退化为纯文本标签 → 截断标签 → 截断目标。
 	// 状态词是最后才牺牲的要素：窄行宁可截断目标也不能把「运行中」截断。
+	// 摘要在目标被挤到不足 20 格（或目标本身更短时不足其宽度）时先让位。
+	if summaryText != "" && width-fixedWithoutName()-terminalCellWidth(renderToolChip(rawName))-1 < minInt(20, maxInt(1, terminalCellWidth(target))) {
+		summaryText = ""
+	}
 	if fixedWithoutName()+terminalCellWidth(renderToolChip(rawName)) > width && duration != "" {
 		duration = ""
 		statusText = statusLabel
@@ -2915,24 +2959,49 @@ func renderCompactToolSummaryWithHover(entry transcriptEntry, width int, at time
 	targetText := ""
 	if target != "" {
 		if targetBudget := width - fixedWithoutName() - terminalCellWidth(nameText) - 1 - terminalCellWidth(diffText); targetBudget >= 1 {
-			renderedTarget := targetStyle.Render(truncateStyledCellLine(target, targetBudget))
 			rawURL := extractRawToolURL(rawName, entry.toolInput)
 			if rawURL == "" && isClickableTerminalURL(entry.toolTarget) {
 				rawURL = strings.TrimSpace(entry.toolTarget)
 			}
-			if rawURL != "" {
-				renderedTarget = ansi.SetHyperlink(rawURL) + renderedTarget + ansi.ResetHyperlink()
+			var renderedTarget string
+			switch items := toolTargetItems(rawName, entry.toolInput); {
+			case items != nil:
+				renderedTarget = targetStyle.Render(fitToolTargetItems(items, targetBudget))
+			case rawURL != "" && toolTargetShowsURL(target, rawURL):
+				// 网址常驻下划线，一眼看出可以点击；点击打开完整原始网址。
+				renderedTarget = ansi.SetHyperlink(rawURL) +
+					targetStyle.Underline(true).Render(fitToolTargetURL(target, targetBudget)) +
+					ansi.ResetHyperlink()
+			default:
+				renderedTarget = targetStyle.Render(truncateStyledCellLine(target, targetBudget))
+				if rawURL != "" {
+					renderedTarget = ansi.SetHyperlink(rawURL) + renderedTarget + ansi.ResetHyperlink()
+				}
 			}
 			targetText = " " + renderedTarget
 		}
 	}
 
 	left := focusPrefix + lead + nameText + targetText + diffText
-	if statusText == "" {
+	tail := ""
+	if summaryText != "" {
+		summaryStyle := lipgloss.NewStyle().Foreground(colorManager.LipglossColor(colorTextMuted))
+		if summaryAlarming {
+			summaryStyle = statusTextStyle("error")
+		}
+		tail = summaryStyle.Render(summaryText)
+	}
+	if statusText != "" {
+		if tail != "" {
+			tail += strings.Repeat(" ", statusGap)
+		}
+		tail += labelStyle.Render(statusText)
+	}
+	if tail == "" {
 		return truncateStyledCells(left, width, "")
 	}
-	gap := maxInt(1, width-terminalCellWidth(left)-terminalCellWidth(statusText))
-	return truncateStyledCells(left+strings.Repeat(" ", gap)+labelStyle.Render(statusText), width, "")
+	gap := maxInt(1, width-terminalCellWidth(left)-terminalCellWidth(tail))
+	return truncateStyledCells(left+strings.Repeat(" ", gap)+tail, width, "")
 }
 
 // toolEntryDiffTotals 从工具摘要行（如 "Edit  ok  +12 -3"）读出改动行数。

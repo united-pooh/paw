@@ -66,3 +66,14 @@ const (
 	copyChipPlugin = "插件"
 	copyChipTool   = "工具"
 )
+
+// 工具行目标与行尾结果摘要
+const (
+	copyToolTargetSubDomains = "查询可用领域"
+	copyToolTargetScore      = "反馈打分"
+	copyToolTargetCount      = "%d 项"    // 参数无可读字段时
+	copyToolTargetMore       = " 等 %d 个" // 列表目标放不下时的收尾
+	copyToolExitCode         = "退出码 %s"
+	copyToolMoreLines        = "+%d 行"
+	copyToolResultCount      = "%d 条"
+)
